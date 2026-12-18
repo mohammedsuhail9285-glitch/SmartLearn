@@ -1,0 +1,51 @@
+name: statskill-ai
+services:
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: statskill
+      POSTGRES_USER: statskill
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run the configuration script first}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U statskill -d statskill"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://statskill:${POSTGRES_PASSWORD}@database:5432/statskill
+      JWT_SECRET: ${JWT_SECRET:?Run the configuration script first}
+      APP_ENV: ${APP_ENV:-development}
+      DEMO_MODE: ${DEMO_MODE:-true}
+      CORS_ORIGINS: http://localhost:8080
+      UPLOAD_DIR: /data/uploads
+      IGOT_MODE: ${IGOT_MODE:-demo}
+      IGOT_CATALOGUE_URL: ${IGOT_CATALOGUE_URL:-}
+      IGOT_API_TOKEN: ${IGOT_API_TOKEN:-}
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      database:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+  frontend:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  postgres_data:
+  uploads:
