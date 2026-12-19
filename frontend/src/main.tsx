@@ -3,8 +3,15 @@ import { Empty } from "./components/ui/Empty";
 import { useData } from "./hooks";
 import type { Act } from "./hooks";
 import { Stat } from "./components/ui/Stat";
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import {
+  ClerkProvider,
+  AuthenticateWithRedirectCallback,
+  useSignIn,
+  useAuth,
+  useUser,
+} from "@clerk/react";
 import {
   BrowserRouter,
   useNavigate,
@@ -43,6 +50,14 @@ import {
   X,
   PanelLeftClose,
   PanelLeftOpen,
+  Compass,
+  FileText,
+  Upload,
+  GraduationCap,
+  PlayCircle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import {
   RadarChart,
@@ -61,9 +76,13 @@ import type {
   Assessment,
   Attempt,
   Submission,
+  CareerOutlookResult,
+  MatriculationSyllabus,
 } from "./types";
 import "./i18n";
 import "./style.css";
+const CLERK_KEY = String(import.meta.env.VITE_CLERK_PUBLISHABLE_KEY || "").trim();
+
 const qc = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
 });
@@ -76,7 +95,9 @@ function App() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [menu, setMenu] = useState(false),
-    [collapsed, setCollapsed] = useState(false);
+    [collapsed, setCollapsed] = useState(false),
+    [authMode, setAuthMode] = useState<"signin" | "register" | "recover">("signin"),
+    [showPassword, setShowPassword] = useState(false);
   const health = useData<{ demo: boolean }>("health", "/health");
   const me = useData<User>(
     "me",
@@ -97,18 +118,46 @@ function App() {
       setBusy(false);
     }
   }
-  async function login(role?: string, form?: HTMLFormElement) {
+  async function login(form: HTMLFormElement) {
     await act(async () => {
-      const data = form ? Object.fromEntries(new FormData(form)) : {};
-      const r = await api.post(
-        role ? "/auth/demo" : "/auth/login",
-        role ? { role } : data,
-      );
+      const data = Object.fromEntries(new FormData(form));
+      const r = await api.post("/auth/login", data);
       sessionStorage.setItem("access", r.data.access_token);
       sessionStorage.setItem("refresh", r.data.refresh_token);
       setUser(r.data.user);
       nav("/dashboard");
     });
+  }
+  if (page === "sso-callback" && CLERK_KEY) {
+    return (
+      <div className="auth-sso-loading">
+        <div className="auth-card" style={{ textAlign: "center" }}>
+          <AuthenticateWithRedirectCallback
+            signInFallbackRedirectUrl="/dashboard"
+            signUpFallbackRedirectUrl="/dashboard"
+          />
+          <ClerkSessionBridge
+            onError={(msg) => setError(msg)}
+            onSignedIn={(uData, access, refresh) => {
+              sessionStorage.setItem("access", access);
+              sessionStorage.setItem("refresh", refresh);
+              setUser(uData);
+              nav("/dashboard");
+            }}
+          />
+          <span className="auth-spinner" style={{ borderColor: "#cbd5e1", borderTopColor: "#4f46e5", margin: "0 auto 12px", display: "block" }} />
+          <p style={{ margin: "0 0 12px", fontWeight: 600 }}>Completing Google sign-in…</p>
+          {error && (
+            <p role="alert" className="error" style={{ marginBottom: 12 }}>
+              {error}
+            </p>
+          )}
+          <Link to="/dashboard" className="text-button" style={{ justifyContent: "center" }}>
+            Return to sign in
+          </Link>
+        </div>
+      </div>
+    );
   }
   if (
     [
@@ -127,127 +176,285 @@ function App() {
   if (!u)
     return (
       <div className="auth">
-        <section className="auth-story">
+        <section className="auth-story" aria-label="Platform highlights">
+          <div className="auth-glow auth-glow-1" aria-hidden="true" />
+          <div className="auth-glow auth-glow-2" aria-hidden="true" />
           <Logo />
-          <div>
-            <span className="eyebrow">EVIDENCE. NOT JUST COMPLETION.</span>
+          <div className="auth-hero-copy">
+            <span className="auth-pill-badge">CAREER &amp; LEARNING INTELLIGENCE</span>
             <h1>
-              Your next chapter
+              Predict your future.
               <br />
-              starts with a skill.
+              Master every skill.
             </h1>
-            <p>
-              Discover where you stand. Understand what’s next.
-              <br />
-              Build capabilities you can prove.
+            <p className="auth-tagline">
+              AI career forecasting and instant textbook video learning in one place.
             </p>
-            <div className="orbit">
-              <Hexagon size={140} />
-              <span>ASSESS → LEARN → DEMONSTRATE → GROW</span>
-            </div>
+            <ul className="auth-feature-grid">
+              <li className="auth-feature-card">
+                <span className="auth-feature-icon" aria-hidden="true">
+                  <Sparkles size={17} />
+                </span>
+                <div>
+                  <strong>AI Future Scope</strong>
+                  <span>3-year trajectory from your resume</span>
+                </div>
+              </li>
+              <li className="auth-feature-card">
+                <span className="auth-feature-icon" aria-hidden="true">
+                  <PlayCircle size={17} />
+                </span>
+                <div>
+                  <strong>Textbook → YouTube</strong>
+                  <span>Scan any question for instant video</span>
+                </div>
+              </li>
+              <li className="auth-feature-card">
+                <span className="auth-feature-icon" aria-hidden="true">
+                  <Target size={17} />
+                </span>
+                <div>
+                  <strong>Verified Skill Twin</strong>
+                  <span>Adaptive labs &amp; gap tracking</span>
+                </div>
+              </li>
+            </ul>
           </div>
-          <div>
+          <div className="auth-story-footer">
             <Link to="/welcome">
-              Explore STATSKILL AI <ArrowUpRight size={15} />
+              Explore platform <ArrowUpRight size={15} />
             </Link>
-            <small style={{ display: "block", marginTop: 15 }}>
-              STATSKILL AI · Official SIH compliance unverified
-            </small>
           </div>
         </section>
-        <section className="auth-form">
-          <span className="tag">COMPETENCY INTELLIGENCE PLATFORM</span>
-          <h2>Welcome to your growth space.</h2>
-          <p className="muted">Sign in to continue your learning journey.</p>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              login(undefined, e.currentTarget);
-            }}
-          >
-            <label>
-              Email address
-              <input
-                name="email"
-                type="email"
-                required
-                placeholder="you@example.com"
-              />
-            </label>
-            <label>
-              Password
-              <input
-                name="password"
-                type="password"
-                required
-                minLength={10}
-                placeholder="Your password"
-              />
-            </label>
-            <button disabled={busy}>
-              Sign in <ArrowRight size={17} />
-            </button>
-          </form>
-          <Recovery act={act} />
-          <details>
-            <summary>Create a learner account</summary>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const body = Object.fromEntries(new FormData(e.currentTarget));
-                act(async () => {
-                  const r = await api.post("/auth/register", body);
-                  sessionStorage.setItem("access", r.data.access_token);
-                  sessionStorage.setItem("refresh", r.data.refresh_token);
-                  setUser(r.data.user);
-                  nav("/dashboard");
-                });
-              }}
-            >
-              <input
-                name="name"
-                placeholder="Display name"
-                minLength={2}
-                required
-              />
-              <input name="email" type="email" placeholder="Email" required />
-              <input
-                name="password"
-                type="password"
-                minLength={10}
-                placeholder="Password (10+ characters)"
-                required
-              />
-              <button disabled={busy}>Register</button>
-            </form>
-          </details>
-          {health.data?.demo && (
-            <div className="demo">
-              <span className="eyebrow">QUICK DEMO LOGIN · SYNTHETIC DATA</span>
-              <div className="demo-buttons">
-                {["student", "trainer", "admin", "superadmin"].map((r) => (
-                  <button
-                    className="secondary"
-                    key={r}
-                    onClick={() => login(r)}
-                    disabled={busy}
-                  >
-                    {r === "superadmin"
-                      ? "Super admin"
-                      : r[0].toUpperCase() + r.slice(1)}
-                  </button>
-                ))}
-              </div>
-              <small>
-                Real backend sessions. No live government connection.
-              </small>
+        <section className="auth-form" aria-label="Sign in">
+          <div className="auth-card">
+            <div className="auth-card-head">
+              <h2>
+                {authMode === "signin"
+                  ? "Welcome back"
+                  : authMode === "register"
+                    ? "Create your account"
+                    : "Reset password"}
+              </h2>
+              <p className="muted">
+                {authMode === "signin"
+                  ? "Sign in to your STATSKILL AI workspace."
+                  : authMode === "register"
+                    ? "Start predicting your future career scope."
+                    : "Recover access in local development."}
+              </p>
             </div>
-          )}
-          {error && (
-            <p role="alert" className="error">
-              {error}
-            </p>
-          )}
+            <div className="auth-tabs" role="tablist" aria-label="Authentication mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={authMode === "signin"}
+                className={authMode === "signin" ? "active" : ""}
+                onClick={() => setAuthMode("signin")}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={authMode === "register"}
+                className={authMode === "register" ? "active" : ""}
+                onClick={() => setAuthMode("register")}
+              >
+                Create account
+              </button>
+            </div>
+
+            {authMode === "signin" && (
+              <form
+                key="signin"
+                className="auth-fields auth-tab-panel"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  login(e.currentTarget);
+                }}
+              >
+                <label htmlFor="signin-email">
+                  Email address
+                  <input
+                    id="signin-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    placeholder="you@example.com"
+                  />
+                </label>
+                <label htmlFor="signin-password">
+                  Password
+                  <div className="password-input-wrap">
+                    <input
+                      id="signin-password"
+                      name="password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="current-password"
+                      required
+                      minLength={10}
+                      placeholder="Enter your password"
+                    />
+                    <button
+                      type="button"
+                      className="password-toggle"
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      onClick={() => setShowPassword((v) => !v)}
+                    >
+                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </label>
+                <div className="auth-inline-row">
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => setAuthMode("recover")}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+                <button className="auth-primary-btn" disabled={busy} aria-busy={busy}>
+                  {busy ? (
+                    <>
+                      <span className="auth-spinner" aria-hidden="true" />
+                      Signing in…
+                    </>
+                  ) : (
+                    <>
+                      Sign in <ArrowRight size={16} />
+                    </>
+                  )}
+                </button>
+              </form>
+            )}
+
+            {authMode === "register" && (
+              <form
+                key="register"
+                className="auth-fields auth-tab-panel"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const body = Object.fromEntries(new FormData(e.currentTarget));
+                  act(async () => {
+                    const r = await api.post("/auth/register", body);
+                    sessionStorage.setItem("access", r.data.access_token);
+                    sessionStorage.setItem("refresh", r.data.refresh_token);
+                    setUser(r.data.user);
+                    nav("/dashboard");
+                  });
+                }}
+              >
+                <label htmlFor="register-name">
+                  Full name
+                  <input
+                    id="register-name"
+                    name="name"
+                    autoComplete="name"
+                    placeholder="Your full name"
+                    minLength={2}
+                    required
+                  />
+                </label>
+                <label htmlFor="register-email">
+                  Email address
+                  <input
+                    id="register-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                    required
+                  />
+                </label>
+                <label htmlFor="register-password">
+                  Password
+                  <div className="password-input-wrap">
+                    <input
+                      id="register-password"
+                      name="password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="new-password"
+                      minLength={10}
+                      placeholder="10+ characters"
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="password-toggle"
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      onClick={() => setShowPassword((v) => !v)}
+                    >
+                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </label>
+                <button className="auth-primary-btn" disabled={busy} aria-busy={busy}>
+                  {busy ? (
+                    <>
+                      <span className="auth-spinner" aria-hidden="true" />
+                      Creating account…
+                    </>
+                  ) : (
+                    <>
+                      Create account <ArrowRight size={16} />
+                    </>
+                  )}
+                </button>
+              </form>
+            )}
+
+            {authMode === "recover" && (
+              <div className="auth-recover-wrap auth-tab-panel">
+                <Recovery act={act} />
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => setAuthMode("signin")}
+                >
+                  Back to sign in
+                </button>
+              </div>
+            )}
+
+            <div className="auth-divider">or</div>
+            {CLERK_KEY ? (
+              <ClerkGoogleButton
+                busy={busy}
+                onError={(msg) => setError(msg)}
+                onSignedIn={(uData, access, refresh) => {
+                  sessionStorage.setItem("access", access);
+                  sessionStorage.setItem("refresh", refresh);
+                  setUser(uData);
+                  nav("/dashboard");
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                className="auth-google-btn"
+                disabled={busy}
+                onClick={() =>
+                  setError(
+                    "Set VITE_CLERK_PUBLISHABLE_KEY in frontend/.env and CLERK_JWKS_URL in backend to enable Continue with Google via Clerk.",
+                  )
+                }
+              >
+                <GoogleMark /> Continue with Google
+              </button>
+            )}
+            <div className="auth-security-note">
+              <Shield size={14} />
+              <span>Password-protected access · Argon2 &amp; JWT secured</span>
+            </div>
+            {error && (
+              <p role="alert" className="error">
+                {error}
+              </p>
+            )}
+          </div>
         </section>
       </div>
     );
@@ -259,6 +466,8 @@ function App() {
     ["practical", FlaskConical],
     ["assistant", MessageSquare],
     ["simulator", Sparkles],
+    ["outlook", Compass],
+    ["matriculation", GraduationCap],
     ["portfolio", Share2],
     ["achievements", Target],
     ["offline", Download],
@@ -297,6 +506,8 @@ function App() {
               <Icon size={19} />
               {t(String(key))}
               {key === "twin" && <span className="new">LIVE</span>}
+              {key === "outlook" && <span className="new">AI</span>}
+              {key === "matriculation" && <span className="new">YT</span>}
             </Link>
           ))}
         </nav>
@@ -612,6 +823,30 @@ function Workspace({
               <Sparkles size={15} /> Personal growth
             </span>
           </div>
+        </div>
+        <div className="dashboard-ai-grid">
+          <article className="card dashboard-ai-card">
+            <span className="badge">AI FUTURE SCOPE</span>
+            <h3>Predict your future career scope</h3>
+            <p>
+              Explore role pathways and learning steps from your resume and
+              student details.
+            </p>
+            <button type="button" onClick={() => nav("/outlook")}>
+              Open Future Scope Predictor <ArrowRight size={15} />
+            </button>
+          </article>
+          <article className="card dashboard-ai-card">
+            <span className="badge">MATRICULATION HUB</span>
+            <h3>Textbook Questions → YouTube Videos</h3>
+            <p>
+              For Class 10, 11 &amp; 12 matriculation students: click any textbook
+              question to jump straight to its YouTube video explanation.
+            </p>
+            <button type="button" onClick={() => nav("/matriculation")}>
+              Open Matriculation Hub <PlayCircle size={15} />
+            </button>
+          </article>
         </div>
         <div className="stats">
           <Stat
@@ -1028,7 +1263,26 @@ function Workspace({
   if (page === "practical")
     return <PracticalPage cs={cs} act={act} en={en.map((e) => e.course_id)} />;
   if (page === "assistant") return <Assistant cs={cs} act={act} />;
-  if (page === "simulator")
+  if (page === "outlook")
+    return (
+      <CareerOutlook
+        roles={roles.data || []}
+        profile={u.profile}
+        act={act}
+      />
+    );
+  if (page === "matriculation") return <MatriculationHub />;
+  if (page === "simulator") {
+    const currentVal = simulation ? simulation.current : tw.readiness;
+    const projectedVal = simulation ? simulation.projected : tw.readiness;
+    const delta = Math.round((projectedVal - currentVal) * 100) / 100;
+    const runSim = (nextIds: string[]) => {
+      setChecked(nextIds);
+      act(async () => {
+        const res = await api.post("/simulations", { course_ids: nextIds });
+        setSimulation(res.data);
+      });
+    };
     return (
       <>
         {heading(
@@ -1039,53 +1293,72 @@ function Workspace({
         <div className="two-col">
           <section className="card">
             <h3>Build a learning plan</h3>
+            <p className="muted" style={{ fontSize: 12, marginBottom: 12 }}>
+              Toggle courses below to simulate how each skill lifts your projected readiness.
+            </p>
             {cs.map((c) => (
               <label className="option" key={c.id}>
                 <input
                   type="checkbox"
                   checked={checked.includes(c.id)}
-                  onChange={(e) =>
-                    setChecked(
-                      e.target.checked
-                        ? [...checked, c.id]
-                        : checked.filter((id) => id !== c.id),
-                    )
-                  }
+                  onChange={(e) => {
+                    const next = e.target.checked
+                      ? [...checked, c.id]
+                      : checked.filter((id) => id !== c.id);
+                    runSim(next);
+                  }}
                 />
-                {c.title}
+                <span>{c.title}</span>
               </label>
             ))}
-            <button
-              onClick={() =>
-                act(async () =>
-                  setSimulation(
-                    (await api.post("/simulations", { course_ids: checked }))
-                      .data,
-                  ),
-                )
-              }
-            >
+            <button onClick={() => runSim(checked)}>
               Explore this path <Sparkles size={16} />
             </button>
           </section>
           <section className="card">
-            <h3>Projected role readiness</h3>
-            {simulation ? (
-              <>
-                <p>Current verified: {simulation.current}%</p>
-                <div className="big-number">
-                  {simulation.projected}
-                  <small>% projected</small>
+            <div className="between" style={{ marginBottom: 14 }}>
+              <h3 style={{ margin: 0 }}>Current Readiness vs. Projected Readiness</h3>
+              <span className="sim-delta-pill">
+                {delta >= 0 ? `+${delta}%` : `${delta}%`} delta
+              </span>
+            </div>
+            <div className="sim-compare-grid">
+              <div className="sim-compare-box">
+                <small>Current Readiness</small>
+                <div className="big-number" style={{ fontSize: 34 }}>
+                  {currentVal}
+                  <small>%</small>
                 </div>
-                <p>{simulation.assumption}</p>
-              </>
-            ) : (
-              <Empty text="Select courses to explore an illustrative learning scenario." />
-            )}
+                <div className="progress">
+                  <i style={{ width: `${Math.min(100, currentVal)}%` }} />
+                </div>
+                <span>Verified evidence baseline</span>
+              </div>
+              <div className="sim-compare-box projected">
+                <small>Projected Readiness</small>
+                <div className="big-number" style={{ fontSize: 34 }}>
+                  {projectedVal}
+                  <small>%</small>
+                </div>
+                <div className="progress">
+                  <i style={{ width: `${Math.min(100, projectedVal)}%` }} />
+                </div>
+                <span>
+                  {checked.length
+                    ? `${checked.length} course${checked.length === 1 ? "" : "s"} selected`
+                    : "Select courses to project"}
+                </span>
+              </div>
+            </div>
+            <p style={{ marginTop: 14, fontSize: 12 }}>
+              {simulation?.assumption ||
+                "Illustrative +10 per mapped skill per course, capped at 100. Not a prediction or verified evidence."}
+            </p>
           </section>
         </div>
       </>
     );
+  }
   if (page === "portfolio")
     return (
       <>
@@ -1196,6 +1469,727 @@ function Workspace({
   );
 }
 
+function CareerOutlook({
+  roles,
+  profile,
+  act,
+}: {
+  roles: JobRole[];
+  profile: User["profile"];
+  act: Act;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [report, setReport] = useState<CareerOutlookResult | null>(null);
+  return (
+    <>
+      <div className="page-heading">
+        <span className="eyebrow">FUTURE SCOPE &amp; CAREER PREDICTOR</span>
+        <h1>Predict your future career scope from your resume and details.</h1>
+        <p>
+          Explore possible role pathways, compare skill matches, and find
+          learning steps based on your resume, education, experience, and interests.
+        </p>
+      </div>
+      <section className="career-disclaimer" role="note">
+        <Sparkles size={21} />
+        <p>
+          These deterministic estimates are unvalidated planning aids based on
+          resume keywords, profile details, verified assessments, and this
+          catalogue. They are not a reliable forecast of employability, salary,
+          or career success; no labor-market data is used.
+        </p>
+      </section>
+      <form
+        className="card career-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData();
+          const values = new FormData(event.currentTarget);
+          data.set("resume_text", String(values.get("resume_text") || ""));
+          const roleId = String(values.get("desired_role_id") || "");
+          if (roleId) data.set("desired_role_id", roleId);
+          const education = String(values.get("education_level") || "").trim();
+          if (education) data.set("education_level", education);
+          const exp = String(values.get("years_experience") || "").trim();
+          if (exp !== "") data.set("years_experience", exp);
+          const status = String(values.get("current_status") || "").trim();
+          if (status) data.set("current_status", status);
+          const interests = String(values.get("interests") || "").trim();
+          if (interests) data.set("interests", interests);
+          if (file) data.set("file", file);
+          act(async () => {
+            const response = await api.post("/career-outlook/me", data);
+            setReport(response.data);
+          });
+        }}
+      >
+        <div className="career-form-heading">
+          <div className="career-icon"><FileText size={22} /></div>
+          <div>
+            <h2>Predict your future scope</h2>
+            <p>Enter your background details and resume or skill summary below.</p>
+          </div>
+        </div>
+        <div className="career-details-grid">
+          <label>
+            Career direction you want to explore <span className="optional">Optional</span>
+            <select name="desired_role_id" defaultValue="">
+              <option value="">Explore all available pathways</option>
+              {roles.map((role) => (
+                <option key={role.id} value={role.id}>{role.title}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Education / qualification <span className="optional">Optional</span>
+            <select name="education_level" defaultValue={profile.qualifications || ""}>
+              <option value="">Select qualification level</option>
+              <option value="High School">High School / Secondary</option>
+              <option value="Diploma">Diploma / Certificate</option>
+              <option value="Bachelor's Degree">Bachelor&apos;s Degree</option>
+              <option value="Master's Degree">Master&apos;s Degree</option>
+              <option value="PhD / Doctorate">PhD / Doctorate</option>
+            </select>
+          </label>
+          <label>
+            Years of experience <span className="optional">Optional</span>
+            <input
+              name="years_experience"
+              type="number"
+              min={0}
+              max={60}
+              step="0.5"
+              defaultValue={profile.experience ?? ""}
+              placeholder="e.g. 0, 2, 5"
+            />
+          </label>
+          <label>
+            Current status or role <span className="optional">Optional</span>
+            <input
+              name="current_status"
+              type="text"
+              maxLength={120}
+              defaultValue={profile.designation || ""}
+              placeholder="e.g. Student, Fresher, Analyst"
+            />
+          </label>
+        </div>
+        <label>
+          Career interests &amp; target domains <span className="optional">Optional</span>
+          <input
+            name="interests"
+            type="text"
+            maxLength={300}
+            placeholder="e.g. Data Analytics, AI/ML, Backend Engineering, Public Statistics"
+          />
+        </label>
+        <label>
+          Resume details
+          <textarea
+            name="resume_text"
+            rows={7}
+            maxLength={40000}
+            placeholder="Paste relevant skills, qualifications, projects, and work experience. Avoid adding sensitive information you do not need analyzed."
+          />
+        </label>
+        <div className="resume-upload">
+          <label className="resume-file">
+            <Upload size={19} />
+            <span>{file ? file.name : "Or choose a resume file"}</span>
+            <small>Text-based PDF or UTF-8 TXT · up to 5 MB</small>
+            <input
+              type="file"
+              accept=".pdf,.txt,application/pdf,text/plain"
+              onChange={(event) => setFile(event.target.files?.[0] || null)}
+            />
+          </label>
+          {file && (
+            <button type="button" className="text-button" onClick={() => setFile(null)}>
+              Remove file
+            </button>
+          )}
+        </div>
+        <p className="privacy-note">
+          Resume content is processed for this report only. It is not saved to
+          your account. Your saved profile context and verified assessment
+          evidence may be included in the comparison.
+        </p>
+        <button type="submit"><Sparkles size={17} /> Predict my future scope</button>
+      </form>
+      {report && (
+        <section className="career-report" aria-live="polite">
+          {report.future_scope && (
+            <section className="future-scope-section">
+              <div className="card future-scope-hero">
+                <div className="future-scope-hero-top">
+                  <div>
+                    <span className="eyebrow">ILLUSTRATIVE CAREER OUTLOOK</span>
+                    <h2>{report.future_scope.readiness_tier}</h2>
+                    <p>{report.future_scope.confidence_note}</p>
+                  </div>
+                  <div className="scope-score-ring" aria-label={`Illustrative profile score ${report.future_scope.overall_scope_score} out of 100`}>
+                    <strong>{report.future_scope.overall_scope_score}</strong>
+                    <small>/ 100 signal</small>
+                  </div>
+                </div>
+                <div className="scope-context-pills">
+                  <span>Education: {report.future_scope.student_context.education_level}</span>
+                  <span>Experience: {report.future_scope.student_context.years_experience} yr(s)</span>
+                  <span>Status: {report.future_scope.student_context.current_status}</span>
+                  <span>Interests: {report.future_scope.student_context.interests}</span>
+                </div>
+              </div>
+
+              <div className="trajectory-grid">
+                {report.future_scope.growth_trajectory.map((step) => (
+                  <article className="card trajectory-card" key={step.horizon}>
+                    <span className="badge">{step.horizon}</span>
+                    <h3>{step.label}</h3>
+                    <div className="between">
+                      <span>Illustrative planning estimate</span>
+                      <strong>{step.projected_score}%</strong>
+                    </div>
+                    <div className="progress" role="img" aria-label={`${step.projected_score}% illustrative planning estimate`}>
+                      <i style={{ width: `${step.projected_score}%` }} />
+                    </div>
+                    <p>{step.milestone}</p>
+                  </article>
+                ))}
+              </div>
+
+              {report.future_scope.predicted_roles.length > 0 && (
+                <div className="predicted-roles-block">
+                  <div className="section-title">
+                    <div>
+                      <span className="eyebrow">ROLE PATHWAYS</span>
+                      <h2>Possible role pathways &amp; career ladders</h2>
+                    </div>
+                  </div>
+                  <div className="career-path-grid">
+                    {report.future_scope.predicted_roles.map((role) => (
+                      <article className="card career-path" key={role.id}>
+                        <div className="between">
+                          <span className="badge">{role.growth_outlook}</span>
+                          <small className="ramp-time">~{role.estimated_ramp_weeks} wks learning estimate</small>
+                        </div>
+                        <h3>{role.title}</h3>
+                        <div className="between">
+                          <span>Keyword match → Illustrative estimate</span>
+                          <strong>{role.current_fit_percent}% → {role.projected_fit_percent}%</strong>
+                        </div>
+                        <div className="progress" role="img" aria-label={`${role.projected_fit_percent}% illustrative role estimate`}>
+                          <i style={{ width: `${role.projected_fit_percent}%` }} />
+                        </div>
+                        <div className="path-skill-group">
+                          <strong>Next-level career ladder</strong>
+                          <p>{role.career_ladder.join(" → ")}</p>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="scope-bottom-grid">
+                {report.future_scope.skill_versatility.length > 0 && (
+                  <article className="card">
+                    <h3>Skill versatility across roles</h3>
+                    <div className="versatility-list">
+                      {report.future_scope.skill_versatility.map((item) => (
+                        <div className="versatility-row" key={item.skill}>
+                          <span>{item.skill}</span>
+                          <small>{item.role_count} / {item.total_roles} roles</small>
+                        </div>
+                      ))}
+                    </div>
+                  </article>
+                )}
+                <article className="card">
+                  <h3>Recommended action plan</h3>
+                  <ol className="action-plan-list">
+                    {report.future_scope.action_plan.map((step, index) => (
+                      <li key={index}>{step}</li>
+                    ))}
+                  </ol>
+                  <div className="action-plan-links">
+                    <Link to="/assessments">Take assessments <ArrowUpRight size={14} /></Link>
+                    <Link to="/courses">Explore courses <ArrowUpRight size={14} /></Link>
+                  </div>
+                </article>
+              </div>
+            </section>
+          )}
+          <div className="section-title">
+            <div>
+              <span className="eyebrow">DIRECTIONAL SKILL MATCH</span>
+              <h2>Your pathways to explore</h2>
+              <p>
+                Based on {report.detected_skills.length} identified skill
+                {report.detected_skills.length === 1 ? "" : "s"} and{" "}
+                {report.verified_skill_count} verified competency
+                {report.verified_skill_count === 1 ? "" : "ies"}.
+              </p>
+            </div>
+          </div>
+          {report.detected_skills.length > 0 && (
+            <section className="card detected-skills">
+              <h3>Skills found in your information</h3>
+              <div className="skill-chip-list">
+                {report.detected_skills.map((item) => (
+                  <span className="skill-chip" key={item.skill}>
+                    {item.skill}
+                    <small>{item.sources.join(" · ")}</small>
+                  </span>
+                ))}
+              </div>
+              <p>
+                Resume terms are self-reported. Only verified evidence reflects
+                an assessment or reviewed practical.
+              </p>
+            </section>
+          )}
+          {report.paths.length ? (
+            <div className="career-path-grid">
+              {report.paths.map((path) => (
+                <article className="card career-path" key={path.id}>
+                  <span className="badge">{path.title === report.requested_role ? "Your selected direction" : "Possible pathway"}</span>
+                  <h3>{path.title}</h3>
+                  <div className="between">
+                    <span>Role-skill keyword overlap</span>
+                    <strong>{path.alignment_percent}%</strong>
+                  </div>
+                  <div
+                    className="progress"
+                    role="img"
+                    aria-label={`${path.alignment_percent}% role-skill keyword overlap`}
+                  >
+                    <i style={{ width: `${path.alignment_percent}%` }} />
+                  </div>
+                  {path.matched_skills.length > 0 && (
+                    <div className="path-skill-group">
+                      <strong>Terms in common</strong>
+                      <p>
+                        {path.matched_skills.map((skill) => skill.skill).join(", ")}
+                      </p>
+                    </div>
+                  )}
+                  {path.missing_skills.length > 0 && (
+                    <div className="path-skill-group">
+                      <strong>Skills to explore</strong>
+                      <p>{path.missing_skills.join(", ")}</p>
+                    </div>
+                  )}
+                  {path.courses.length > 0 && (
+                    <div className="path-courses">
+                      <strong>Learning options in this catalogue</strong>
+                      {path.courses.map((course) => (
+                        <div className="path-course" key={course.id}>
+                          <BookOpen size={16} />
+                          <span>{course.title}<small>{course.skills.join(", ")}{course.hours ? ` · ${course.hours} hours` : ""}</small></span>
+                        </div>
+                      ))}
+                      <Link to="/courses">Browse courses <ArrowUpRight size={14} /></Link>
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          ) : (
+            <Empty text="No role pathways are available yet. Add roles and skill requirements to the catalogue, or include more resume details." />
+          )}
+          <p className="career-report-notice">{report.notice}</p>
+        </section>
+      )}
+      {!report && (
+        <Empty text="Add a resume or relevant skills to see possible role pathways and learning options. Nothing is analyzed until you submit." />
+      )}
+      {profile.designation && (
+        <p className="profile-context-note">
+          Your profile currently lists: {profile.designation}
+          {profile.experience ? ` · ${profile.experience} years of experience` : ""}
+        </p>
+      )}
+    </>
+  );
+}
+
+function MatriculationHub() {
+  const [classLevel, setClassLevel] = useState("");
+  const [subject, setSubject] = useState("");
+  const [query, setQuery] = useState("");
+  const [openHints, setOpenHints] = useState<Record<string, boolean>>({});
+  const [scanBusy, setScanBusy] = useState(false);
+  const [scanStatus, setScanStatus] = useState("");
+  const [scanError, setScanError] = useState("");
+  const [scanPreview, setScanPreview] = useState("");
+  const [scanText, setScanText] = useState("");
+  const [scanResult, setScanResult] = useState<{
+    question_text: string;
+    youtube_url: string;
+    source: string;
+    matched_question?: {
+      class_level: string;
+      subject: string;
+      chapter: string;
+      question: string;
+      answer_hint: string;
+    } | null;
+  } | null>(null);
+  const [revised, setRevised] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem("matric_revised") || "{}");
+    } catch {
+      return {};
+    }
+  });
+
+  async function resolveQuestionText(text: string) {
+    const cleaned = text.trim();
+    if (cleaned.length < 3) {
+      setScanError("Could not extract enough text from the image. Try a clearer photo or type the question below.");
+      return;
+    }
+    setScanError("");
+    setScanStatus("Finding matching YouTube video lesson...");
+    try {
+      const r = await api.post("/matriculation/resolve-question", {
+        question_text: cleaned,
+        class_level: classLevel,
+        subject,
+      });
+      setScanResult(r.data);
+      setScanStatus("");
+    } catch (err) {
+      setScanStatus("");
+      setScanError(message(err));
+    }
+  }
+
+  async function handleQuestionPhoto(file: File | null) {
+    if (!file) return;
+    setScanError("");
+    setScanResult(null);
+    setScanBusy(true);
+    setScanStatus("Reading question text from photo (OCR)...");
+    setScanPreview(URL.createObjectURL(file));
+    try {
+      const { recognize } = await import("tesseract.js");
+      const out = await recognize(file, "eng", {
+        logger: (m) => {
+          if (m.status === "recognizing text" && typeof m.progress === "number") {
+            setScanStatus(`Extracting text from photo... ${Math.round(m.progress * 100)}%`);
+          }
+        },
+      });
+      const extracted = (out.data?.text || "").replace(/\s+/g, " ").trim();
+      setScanText(extracted);
+      await resolveQuestionText(extracted);
+    } catch {
+      setScanStatus("");
+      setScanError("Failed to read the image. Please try another photo or type the question.");
+    } finally {
+      setScanBusy(false);
+    }
+  }
+
+  const syllabus = useQuery<MatriculationSyllabus>({
+    queryKey: ["matriculation", classLevel, subject, query],
+    queryFn: async () =>
+      (
+        await api.get("/matriculation/syllabus", {
+          params: {
+            ...(classLevel ? { class_level: classLevel } : {}),
+            ...(subject ? { subject } : {}),
+            ...(query.trim() ? { q: query.trim() } : {}),
+          },
+        })
+      ).data,
+  });
+
+  function toggleRevised(id: string) {
+    setRevised((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      localStorage.setItem("matric_revised", JSON.stringify(next));
+      return next;
+    });
+  }
+
+  const data = syllabus.data;
+  const revisedCount = Object.values(revised).filter(Boolean).length;
+
+  return (
+    <>
+      <div className="page-heading">
+        <span className="eyebrow">MATRICULATION SYLLABUS · VIDEO LEARNING</span>
+        <h1>Click any textbook question to learn on YouTube.</h1>
+        <p>
+          Designed for Class 9, 10, 11 &amp; 12 matriculation students. Browse
+          chapter formulas, check quick hints, and open direct YouTube video
+          lessons for every single textbook question.
+        </p>
+      </div>
+
+      <section className="card matric-scanner">
+        <div className="matric-scanner-head">
+          <div>
+            <span className="badge">PHOTO TO YOUTUBE · OCR</span>
+            <h2>Upload a picture of any question</h2>
+            <p>
+              Take or upload a photo of a textbook question. We extract the text
+              automatically and find the corresponding YouTube video lesson.
+            </p>
+          </div>
+          <label className="matric-upload-btn">
+            <Upload size={16} />
+            <span>{scanBusy ? "Scanning..." : "Upload Question Photo"}</span>
+            <input
+              type="file"
+              accept="image/*"
+              disabled={scanBusy}
+              onChange={(e) => handleQuestionPhoto(e.target.files?.[0] || null)}
+            />
+          </label>
+        </div>
+
+        {(scanPreview || scanStatus || scanError || scanText) && (
+          <div className="matric-scanner-body">
+            {scanPreview && (
+              <img
+                src={scanPreview}
+                alt="Uploaded question preview"
+                className="matric-scan-preview"
+              />
+            )}
+            <div className="matric-scan-details">
+              {scanStatus && <p className="matric-scan-status">{scanStatus}</p>}
+              {scanError && (
+                <p role="alert" className="error">
+                  {scanError}
+                </p>
+              )}
+              {scanText && (
+                <div className="matric-scan-edit">
+                  <label>
+                    Extracted question text (editable)
+                    <textarea
+                      rows={3}
+                      value={scanText}
+                      onChange={(e) => setScanText(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={scanBusy}
+                    onClick={() => resolveQuestionText(scanText)}
+                  >
+                    Re-match YouTube Video
+                  </button>
+                </div>
+              )}
+              {scanResult && (
+                <div className="matric-scan-result">
+                  {scanResult.matched_question && (
+                    <div className="matric-scan-match">
+                      <strong>
+                        Matched: {scanResult.matched_question.class_level} ·{" "}
+                        {scanResult.matched_question.subject} ({scanResult.matched_question.chapter})
+                      </strong>
+                      <p>{scanResult.matched_question.answer_hint}</p>
+                    </div>
+                  )}
+                  <a
+                    className="matric-yt-btn"
+                    href={scanResult.youtube_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <PlayCircle size={17} />
+                    Watch Corresponding YouTube Video
+                    <ArrowUpRight size={15} />
+                  </a>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="card matric-controls">
+        <div className="matric-filters">
+          <div className="matric-pill-group" role="group" aria-label="Class filter">
+            <button
+              type="button"
+              className={classLevel === "" ? "pill-active" : "secondary"}
+              onClick={() => setClassLevel("")}
+            >
+              All Classes
+            </button>
+            {(data?.classes || ["Class 9", "Class 10", "Class 11", "Class 12"]).map((cls) => (
+              <button
+                type="button"
+                key={cls}
+                className={classLevel === cls ? "pill-active" : "secondary"}
+                onClick={() => setClassLevel(cls)}
+              >
+                {cls}
+              </button>
+            ))}
+          </div>
+          <div className="matric-search">
+            <Search size={16} />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search textbook questions, topics, or formulas..."
+              aria-label="Search textbook questions"
+            />
+          </div>
+        </div>
+        <div className="matric-subject-row">
+          <button
+            type="button"
+            className={subject === "" ? "pill-active" : "secondary"}
+            onClick={() => setSubject("")}
+          >
+            All Subjects
+          </button>
+          {(data?.subjects || []).map((subj) => (
+            <button
+              type="button"
+              key={subj}
+              className={subject === subj ? "pill-active" : "secondary"}
+              onClick={() => setSubject(subj)}
+            >
+              {subj}
+            </button>
+          ))}
+        </div>
+        <div className="matric-stats-bar">
+          <span>
+            Showing <strong>{data?.total_questions ?? 0}</strong> textbook questions
+          </span>
+          <span>
+            Marked revised: <strong>{revisedCount}</strong>
+          </span>
+        </div>
+      </section>
+
+      {syllabus.isLoading ? (
+        <Empty text="Loading matriculation syllabus..." />
+      ) : !data?.units.length ? (
+        <Empty text="No matching textbook questions found. Try clearing your filters." />
+      ) : (
+        <div className="matric-units">
+          {data.units.map((unit) => (
+            <section
+              className="matric-unit"
+              key={`${unit.class_level}-${unit.subject}`}
+            >
+              <div className="matric-unit-header">
+                <div>
+                  <span className="badge">{unit.class_level}</span>
+                  <h2>{unit.subject}</h2>
+                  <p>{unit.description}</p>
+                </div>
+              </div>
+              <div className="matric-chapters">
+                {unit.chapters.map((chapter) => (
+                  <article className="card matric-chapter" key={chapter.id}>
+                    <div className="matric-chapter-head">
+                      <div>
+                        <h3>{chapter.title}</h3>
+                        <p>{chapter.summary}</p>
+                      </div>
+                    </div>
+                    {chapter.key_formulas.length > 0 && (
+                      <div className="matric-formulas">
+                        <strong>Quick revision &amp; key formulas</strong>
+                        <ul>
+                          {chapter.key_formulas.map((formula, idx) => (
+                            <li key={idx}>{formula}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    <div className="matric-question-list">
+                      {chapter.questions.map((q, idx) => {
+                        const isDone = !!revised[q.id];
+                        const hintOpen = !!openHints[q.id];
+                        return (
+                          <div
+                            className={`matric-question-card${isDone ? " revised" : ""}`}
+                            key={q.id}
+                          >
+                            <div className="matric-q-top">
+                              <div className="matric-q-badges">
+                                <span className="badge">Q{idx + 1}</span>
+                                <span className="matric-mark">{q.marks}</span>
+                                <span className="matric-diff">{q.difficulty}</span>
+                              </div>
+                              <button
+                                type="button"
+                                className="text-button matric-revise-btn"
+                                onClick={() => toggleRevised(q.id)}
+                              >
+                                <CheckCircle2 size={15} />
+                                {isDone ? "Revised" : "Mark revised"}
+                              </button>
+                            </div>
+                            <a
+                              className="matric-q-link"
+                              href={q.youtube_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Click to watch YouTube video lesson for this question"
+                            >
+                              {q.question}
+                            </a>
+                            <div className="matric-q-actions">
+                              <a
+                                className="matric-yt-btn"
+                                href={q.youtube_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                <PlayCircle size={16} />
+                                Watch YouTube Lesson
+                                <ArrowUpRight size={14} />
+                              </a>
+                              <button
+                                type="button"
+                                className="secondary matric-hint-btn"
+                                onClick={() =>
+                                  setOpenHints((prev) => ({
+                                    ...prev,
+                                    [q.id]: !prev[q.id],
+                                  }))
+                                }
+                              >
+                                {hintOpen ? "Hide answer hint" : "Show answer hint"}
+                              </button>
+                            </div>
+                            {hintOpen && (
+                              <div className="matric-hint-box">
+                                <strong>Quick solution hint:</strong> {q.answer_hint}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 function CourseCard({
   course: c,
   index,
@@ -1228,12 +2222,25 @@ function CourseCard({
         <small>GUIDED LEARNING PATH</small>
       </div>
       <div className="course-body">
-        <small>
-          {c.hours} HOURS ·{" "}
-          {c.source.startsWith("Synthetic") ? "SYNTHETIC DEMO" : "LOCAL COURSE"}
-        </small>
+        <div className="course-stage-row">
+          <small>
+            {c.hours} HOURS ·{" "}
+            {c.source.startsWith("Synthetic") ? "SYNTHETIC DEMO" : "LOCAL COURSE"}
+          </small>
+          {c.stage && (
+            <span className={`badge${c.stage === "Next Stage" ? " amber" : ""}`}>
+              {c.recommended_order ? `#${c.recommended_order} · ` : ""}
+              {c.stage}
+            </span>
+          )}
+        </div>
         <h3>{c.title}</h3>
         <p>{c.explanation || c.description}</p>
+        {c.prerequisites_missing && c.prerequisites_missing.length > 0 && (
+          <small style={{ display: "block", marginBottom: 8, color: "#64748b" }}>
+            Prerequisites recommended: {c.prerequisites_missing.join(", ")}
+          </small>
+        )}
         <div className="between">
           <span>{c.lessons.length} lessons · Practical review</span>
           <button
@@ -1841,14 +2848,154 @@ function PublicPortfolio({ slug }: { slug: string }) {
     </div>
   );
 }
-createRoot(document.getElementById("root")!).render(
+function GoogleMark() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#EA4335"
+        d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.8-5.5 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-2H12z"
+      />
+      <path
+        fill="#34A853"
+        d="M3.6 7.4l3.2 2.4C7.7 7.6 9.7 6 12 6c1.9 0 3.1.8 3.9 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5c-3.7 0-6.9 2.1-8.4 4.9z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M12 21.5c2.5 0 4.7-.8 6.3-2.3l-2.9-2.4c-.8.6-1.9 1-3.4 1-2.6 0-4.8-1.7-5.6-4.1l-3.2 2.5c1.5 3.1 4.8 5.3 8.8 5.3z"
+      />
+      <path
+        fill="#4285F4"
+        d="M21.1 12.2c0-.6-.1-1.1-.2-2H12v3.9h5.5c-.3 1.3-1.1 2.4-2.1 3.1l2.9 2.4c1.7-1.6 2.8-4 2.8-7.4z"
+      />
+    </svg>
+  );
+}
+
+function ClerkSessionBridge({
+  onError,
+  onSignedIn,
+  force = false,
+}: {
+  onError: (msg: string) => void;
+  onSignedIn: (user: User, access: string, refresh: string) => void;
+  force?: boolean;
+}) {
+  const { isSignedIn, getToken } = useAuth();
+  const { user: clerkUser } = useUser();
+  const attempted = useRef(false);
+
+  useEffect(() => {
+    const pending =
+      force ||
+      sessionStorage.getItem("clerk_oauth_pending") === "1" ||
+      window.location.pathname === "/sso-callback";
+    if (
+      !pending ||
+      !isSignedIn ||
+      !clerkUser ||
+      sessionStorage.getItem("access") ||
+      attempted.current
+    )
+      return;
+    attempted.current = true;
+    sessionStorage.removeItem("clerk_oauth_pending");
+    (async () => {
+      try {
+        const token = await getToken();
+        if (!token) throw new Error("Missing Clerk session token");
+        const email =
+          clerkUser.primaryEmailAddress?.emailAddress ||
+          clerkUser.emailAddresses?.[0]?.emailAddress ||
+          "";
+        const name = clerkUser.fullName || clerkUser.firstName || "";
+        const r = await api.post("/auth/clerk", { token, email, name });
+        onSignedIn(r.data.user, r.data.access_token, r.data.refresh_token);
+      } catch (err) {
+        onError(message(err));
+      }
+    })();
+  }, [force, isSignedIn, clerkUser, getToken, onError, onSignedIn]);
+
+  return null;
+}
+
+function ClerkGoogleButton({
+  busy,
+  onError,
+  onSignedIn,
+}: {
+  busy: boolean;
+  onError: (msg: string) => void;
+  onSignedIn: (user: User, access: string, refresh: string) => void;
+}) {
+  const { signIn, fetchStatus } = useSignIn();
+  const { isSignedIn, getToken } = useAuth();
+  const { user: clerkUser } = useUser();
+  const [clicking, setClicking] = useState(false);
+
+  return (
+    <>
+      <ClerkSessionBridge onError={onError} onSignedIn={onSignedIn} />
+      <button
+        type="button"
+        className="auth-google-btn"
+        disabled={busy || clicking || fetchStatus === "fetching" || !signIn}
+        onClick={async () => {
+          setClicking(true);
+          try {
+            if (isSignedIn && clerkUser) {
+              const token = await getToken();
+              if (!token) throw new Error("Missing Clerk session token");
+              const email =
+                clerkUser.primaryEmailAddress?.emailAddress ||
+                clerkUser.emailAddresses?.[0]?.emailAddress ||
+                "";
+              const name = clerkUser.fullName || clerkUser.firstName || "";
+              const r = await api.post("/auth/clerk", { token, email, name });
+              onSignedIn(r.data.user, r.data.access_token, r.data.refresh_token);
+              return;
+            }
+            if (!signIn) return;
+            sessionStorage.setItem("clerk_oauth_pending", "1");
+            const res = await signIn.sso({
+              strategy: "oauth_google",
+              redirectUrl: "/sso-callback",
+              redirectCallbackUrl: "/sso-callback",
+            });
+            if (res?.error) {
+              sessionStorage.removeItem("clerk_oauth_pending");
+              onError(res.error.message || "Google sign-in failed");
+            }
+          } catch (err) {
+            sessionStorage.removeItem("clerk_oauth_pending");
+            onError(message(err));
+          } finally {
+            setClicking(false);
+          }
+        }}
+      >
+        <GoogleMark /> {clicking ? "Connecting to Google..." : "Continue with Google"}
+      </button>
+    </>
+  );
+}
+
+const appTree = (
   <React.StrictMode>
     <QueryClientProvider client={qc}>
       <BrowserRouter>
         <App />
       </BrowserRouter>
     </QueryClientProvider>
-  </React.StrictMode>,
+  </React.StrictMode>
+);
+
+createRoot(document.getElementById("root")!).render(
+  CLERK_KEY ? (
+    <ClerkProvider publishableKey={CLERK_KEY}>{appTree}</ClerkProvider>
+  ) : (
+    appTree
+  ),
 );
 function Recovery({ act }: { act: Act }) {
   const [token, setToken] = useState(""),

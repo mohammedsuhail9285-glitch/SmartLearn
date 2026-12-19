@@ -3,7 +3,7 @@ import os
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["JWT_SECRET"] = "test-secret-for-local-testing-only-123456789"
 os.environ["UPLOAD_DIR"] = "/tmp/statskill-test-uploads"
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.pool import StaticPool
 from app import db
 
@@ -12,7 +12,7 @@ db.engine = create_engine(
 )
 db.Session.configure(bind=db.engine)
 from app.main import app, limits
-from app.db import Base
+from app.db import Base, Record
 from fastapi.testclient import TestClient
 from app.seed import seed
 from app.engines import readiness, next_difficulty
@@ -205,6 +205,150 @@ def test_simulation_portfolio_exports(c):
     assert c.get(f"/api/v1/offline-packs/{cid}/download", headers=h).content.startswith(
         b"PK"
     )
+
+
+def test_career_outlook_is_explainable_and_transient(c):
+    h = auth(c)
+    roles = c.get("/api/v1/job-roles", headers=h).json()
+    desired_role = next(role for role in roles if role["title"] == "Data Analyst")
+    resume = "I have used Python and SQL to prepare reports and validate datasets."
+    response = c.post(
+        "/api/v1/career-outlook/me",
+        headers=h,
+        data={
+            "resume_text": resume,
+            "desired_role_id": desired_role["id"],
+        },
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["paths"][0]["title"] == "Data Analyst"
+    assert result["paths"][0]["alignment_percent"] == 60
+    assert {item["skill"] for item in result["detected_skills"]} >= {
+        "Python",
+        "SQL",
+    }
+    assert "not a proficiency" in result["notice"]
+    assert resume not in response.text
+    before_evidence = c.get("/api/v1/skill-twin/me", headers=h).json()["evidence"]
+    assert c.post(
+        "/api/v1/career-outlook/me",
+        headers=h,
+        files={"file": ("resume.txt", b"Python, SQL, and survey design", "text/plain")},
+    ).status_code == 200
+    import io
+    from reportlab.pdfgen import canvas
+
+    pdf_buffer = io.BytesIO()
+    pdf = canvas.Canvas(pdf_buffer)
+    pdf.drawString(40, 700, "Python and SQL resume")
+    pdf.save()
+    pdf_response = c.post(
+        "/api/v1/career-outlook/me",
+        headers=h,
+        files={"file": ("resume.pdf", pdf_buffer.getvalue(), "application/pdf")},
+    )
+    assert pdf_response.status_code == 200
+    assert {item["skill"] for item in pdf_response.json()["detected_skills"]} >= {
+        "Python",
+        "SQL",
+    }
+    assert c.post("/api/v1/career-outlook/me", headers=h, data={}).status_code == 422
+    assert c.post(
+        "/api/v1/career-outlook/me",
+        files={"file": ("resume.exe", b"content", "application/octet-stream")},
+    ).status_code == 401
+    assert c.get("/api/v1/skill-twin/me", headers=h).json()["evidence"] == before_evidence
+    with db.Session() as session:
+        assert not session.scalars(
+            select(Record).where(Record.kind == "career_outlook")
+        ).all()
+
+
+def test_future_scope_prediction_with_student_details(c):
+    h = auth(c)
+    roles = c.get("/api/v1/job-roles", headers=h).json()
+    analyst = next(role for role in roles if role["title"] == "Data Analyst")
+
+    entry_res = c.post(
+        "/api/v1/career-outlook/me",
+        headers=h,
+        data={
+            "resume_text": "Python basics",
+            "education_level": "High School",
+            "years_experience": "0",
+            "current_status": "Student",
+            "interests": "Analytics",
+        },
+    )
+    assert entry_res.status_code == 200
+    entry_scope = entry_res.json()["future_scope"]
+    assert 0 <= entry_scope["overall_scope_score"] <= 100
+    assert entry_scope["student_context"]["education_level"] == "High School"
+    assert entry_scope["student_context"]["years_experience"] == 0.0
+    assert len(entry_scope["growth_trajectory"]) == 3
+
+    strong_res = c.post(
+        "/api/v1/career-outlook/me",
+        headers=h,
+        data={
+            "resume_text": "Python, SQL, Survey Design, Data Quality, and Data Privacy projects",
+            "desired_role_id": analyst["id"],
+            "education_level": "Master's Degree",
+            "years_experience": "5",
+            "current_status": "Data Analyst",
+            "interests": "Data Analyst, AI/ML",
+        },
+    )
+    assert strong_res.status_code == 200
+    strong_scope = strong_res.json()["future_scope"]
+    assert strong_scope["overall_scope_score"] > entry_scope["overall_scope_score"]
+    assert strong_scope["predicted_roles"][0]["title"] == "Data Analyst"
+    assert (
+        strong_scope["predicted_roles"][0]["projected_fit_percent"]
+        >= strong_scope["predicted_roles"][0]["current_fit_percent"]
+    )
+    assert len(strong_scope["predicted_roles"][0]["career_ladder"]) >= 2
+    assert len(strong_scope["skill_versatility"]) >= 1
+    assert len(strong_scope["action_plan"]) >= 1
+    assert strong_scope["predicted_roles"][0]["interest_match"] is True
+    assert "unvalidated planning aids" in strong_scope["confidence_note"]
+    assert "no labor-market data is used" in strong_scope["confidence_note"]
+    assert "not a reliable forecast" in strong_res.json()["notice"]
+
+
+def test_matriculation_syllabus_youtube_links(c):
+    assert c.get("/api/v1/matriculation/syllabus").status_code == 401
+    h = auth(c)
+    res = c.get("/api/v1/matriculation/syllabus", headers=h)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total_questions"] >= 45
+    assert body["classes"] == ["Class 9", "Class 10", "Class 11", "Class 12"]
+    assert "Mathematics" in body["subjects"]
+    for unit in body["units"]:
+        for chapter in unit["chapters"]:
+            for q in chapter["questions"]:
+                assert q["youtube_url"].startswith("https://www.youtube.com/watch?v=")
+
+    filtered = c.get(
+        "/api/v1/matriculation/syllabus",
+        headers=h,
+        params={"class_level": "Class 10", "subject": "Mathematics"},
+    )
+    assert filtered.status_code == 200
+    assert len(filtered.json()["units"]) == 1
+    assert filtered.json()["units"][0]["subject"] == "Mathematics"
+
+    resolved = c.post(
+        "/api/v1/matriculation/resolve-question",
+        headers=h,
+        json={"question_text": "State Newton's second law of motion and derive F = ma"},
+    )
+    assert resolved.status_code == 200
+    rdata = resolved.json()
+    assert rdata["youtube_url"].startswith("https://www.youtube.com/watch?v=")
+    assert rdata["matched_question"]["subject"] == "Science"
 
 
 def test_math():
@@ -622,3 +766,27 @@ def test_cross_user_attempt_denied(c):
         ).status_code
         == 403
     )
+
+
+def test_prerequisite_learning_path_and_health_ai_mode(c, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    assert c.get("/api/v1/health").json()["ai_mode"] == "retrieval-only / deterministic"
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-123")
+    assert (
+        c.get("/api/v1/health").json()["ai_mode"]
+        == "gemini-grounded + deterministic fallback"
+    )
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    h = auth(c)
+    recs = c.get("/api/v1/recommendations/me", headers=h).json()
+    assert recs
+    assert [r["recommended_order"] for r in recs] == list(range(1, len(recs) + 1))
+    stages = [r["stage"] for r in recs]
+    assert "Foundation" in stages
+    assert "Next Stage" in stages
+    first_next = stages.index("Next Stage")
+    assert all(s == "Foundation" for s in stages[:first_next])
+    for r in recs:
+        assert "prerequisites_missing" in r
+        assert "prerequisites_met" in r

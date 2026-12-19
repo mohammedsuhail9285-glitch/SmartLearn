@@ -90,6 +90,7 @@ Clean-extracted project: **16 backend tests + 6 frontend tests + 7 browser workf
 - Written/project practicals and safe file attachments; trainer rubric evaluation; duplicate-evaluation prevention.
 - Persistent evidence, latest-score Skill Twin, radar, gap explanations, evidence timeline, freshness and reassessment links.
 - Gap-ranked recommendations, illustrative What-If scenarios, owned-scenario comparison API.
+- Private Career Outlook: analyze a user's pasted resume or text-based PDF/TXT transiently, explain skill-term overlap with available role pathways, and suggest courses mapped to missing catalogue skills. Any deterministic scope scores are unvalidated planning estimates, not reliable forecasts of employability, salary, or career success; no labor-market data is used.
 - Authorized PDF/text uploads, page-preserving extraction and course-isolated retrieval-only source search.
 - Deterministic source-grounded cloze quiz drafting, trainer JSON editing, approval/rejection, practice checking and flashcards. Practice never creates verified evidence.
 - Course-owned cohort heatmap, repeated-failure support signals and course-expertise trainer matching.
@@ -107,6 +108,7 @@ The full gap list is in `docs/KNOWN_ISSUES.md`. In particular:
 - Docker Compose configuration is included, but **Docker engine startup/build was not executable in the delivery environment**. Native FastAPI + PostgreSQL and the built frontend were run and browser-tested instead. Windows execution itself was not tested.
 - No live iGOT/NSSTA enrollment, government SSO, email service, cloud object storage, or official competency-framework verification. The configurable catalogue adapter is NOT a verified official API contract.
 - No configured generative LLM or semantic-embedding index. The honest local modes are lexical retrieval and deterministic cloze drafting, not fabricated AI responses or validated ML predictions.
+- Career Outlook uses only explicit skill terms, the current role/course catalogue, the user's saved professional designation/qualifications, and their verified evidence. Resume content is not retained. The overlap measure is not a proficiency or success score, and the project has no live labor-market or job-demand data.
 - Database uses four application tables plus Alembic metadata, including a generic JSON record store for many entities; it does **not** implement the full normalized table list in the specification.
 - Institution/programme/cohort lifecycle management, full trainer scheduling/capacity, full report exports, complete UI translation, richer simulation/prerequisites, and production-scale security/performance work remain incomplete.
 - Many features share entrypoint modules rather than the full proposed feature-folder architecture. Several requested libraries are installed but not integrated (e.g. React Hook Form/Zod); shadcn/ui is not included.

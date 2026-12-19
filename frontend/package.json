@@ -11,31 +11,33 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
-    "react-router-dom": "^7.0.0",
+    "@clerk/react": "^6.22.3",
     "@tanstack/react-query": "^5.0.0",
     "axios": "^1.8.0",
-    "lucide-react": "^0.468.0",
-    "recharts": "^2.15.0",
+    "date-fns": "^4.1.0",
     "i18next": "^24.0.0",
-    "react-i18next": "^15.0.0",
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
     "react-hook-form": "^7.0.0",
-    "zod": "^3.24.0",
-    "date-fns": "^4.1.0"
+    "react-i18next": "^15.0.0",
+    "react-router-dom": "^7.0.0",
+    "recharts": "^2.15.0",
+    "tesseract.js": "^7.0.0",
+    "zod": "^3.24.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.51.0",
+    "@tailwindcss/vite": "^4.0.0",
+    "@testing-library/jest-dom": "^6.0.0",
+    "@testing-library/react": "^16.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.0",
+    "jsdom": "^26.0.0",
+    "tailwindcss": "^4.0.0",
     "typescript": "~5.7.2",
     "vite": "^6.1.0",
-    "tailwindcss": "^4.0.0",
-    "@tailwindcss/vite": "^4.0.0",
-    "vitest": "^3.0.0",
-    "@testing-library/react": "^16.0.0",
-    "@testing-library/jest-dom": "^6.0.0",
-    "jsdom": "^26.0.0",
-    "@playwright/test": "^1.51.0"
+    "vitest": "^3.0.0"
   }
 }

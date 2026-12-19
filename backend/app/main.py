@@ -4,13 +4,29 @@ from pathlib import Path
 from datetime import datetime, timezone
 import jwt
 from argon2 import PasswordHasher
-from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Request
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form, Request
 from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import select, delete
+from dotenv import load_dotenv
 from app.db import Session, User, Record, Evidence, Refresh, uid, now
-from app.engines import readiness, gaps, freshness, next_difficulty
+from app.engines import (
+    readiness,
+    gaps,
+    freshness,
+    next_difficulty,
+    predict_future_scope,
+    order_learning_path,
+)
+from app.ai_service import (
+    ai_mode_label,
+    synthesize_doubt_answer,
+    generate_mcq_drafts,
+)
+from app.matriculation import get_matriculation_syllabus, resolve_question_to_youtube
+
+load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
 
 ENV = os.getenv("APP_ENV", "development")
 if ENV not in ["development", "testing", "production"]:
@@ -45,7 +61,15 @@ limits = defaultdict(deque)
 @app.middleware("http")
 async def rate_limit(request: Request, call_next):
     if request.url.path.endswith(
-        ("/login", "/register", "/demo", "/recovery", "/reset-password", "/contact")
+        (
+            "/login",
+            "/register",
+            "/demo",
+            "/recovery",
+            "/reset-password",
+            "/contact",
+            "/career-outlook/me",
+        )
     ):
         q = limits[request.client.host]
         t = time.time()
@@ -268,7 +292,7 @@ def health():
         demo=DEMO,
         official_compliance="UNVERIFIED",
         integration_mode=os.getenv("IGOT_MODE", "demo"),
-        ai_mode="retrieval-only / deterministic",
+        ai_mode=ai_mode_label(),
     )
 
 
@@ -329,6 +353,72 @@ def logout(b: RefreshBody, s=Depends(db)):
         s.delete(r)
         s.commit()
     return {"ok": True}
+
+
+class ClerkAuthBody(BaseModel):
+    token: str = Field(min_length=20, max_length=8192)
+    email: str = Field(default="", max_length=254)
+    name: str = Field(default="", max_length=120)
+
+
+@app.post("/api/v1/auth/clerk")
+def clerk_login(b: ClerkAuthBody, s=Depends(db)):
+    jwks_url = os.getenv("CLERK_JWKS_URL", "").strip()
+    if not jwks_url:
+        raise HTTPException(
+            503,
+            "Configure CLERK_JWKS_URL in backend environment to verify Clerk Google sign-in.",
+        )
+    try:
+        import httpx
+
+        header = jwt.get_unverified_header(b.token)
+        kid = header.get("kid")
+        jwks_resp = httpx.get(jwks_url, timeout=10)
+        jwks_resp.raise_for_status()
+        keys = jwks_resp.json().get("keys", [])
+        jwk_data = next((k for k in keys if k.get("kid") == kid), None) or (keys[0] if keys else None)
+        if not jwk_data:
+            raise ValueError("No matching JWK found in Clerk JWKS")
+        public_key = jwt.algorithms.RSAAlgorithm.from_jwk(json.dumps(jwk_data))
+        claims = jwt.decode(
+            b.token,
+            public_key,
+            algorithms=["RS256"],
+            leeway=300,
+            options={"verify_aud": False},
+        )
+    except Exception as exc:
+        detail = (
+            f"Clerk verification failed ({type(exc).__name__}: {exc})"
+            if ENV != "production"
+            else "Invalid or expired Clerk session token"
+        )
+        print("CLERK AUTH ERROR:", detail, flush=True)
+        raise HTTPException(401, detail)
+
+    email = (claims.get("email") or b.email or "").strip().lower()
+    if "@" not in email:
+        raise HTTPException(422, "Verified Google email is required from Clerk")
+    display_name = (
+        claims.get("name") or b.name or email.split("@")[0]
+    ).strip()[:120]
+
+    u = s.scalar(select(User).where(User.email == email))
+    if not u:
+        u = User(
+            email=email,
+            name=display_name,
+            password=ph.hash(secrets.token_urlsafe(32)),
+            role="student",
+            profile={},
+        )
+        s.add(u)
+        s.flush()
+        audit(s, u, "register_clerk", u.id)
+    else:
+        audit(s, u, "login_clerk", u.id)
+    return tokens(s, u)
 
 
 @app.post("/api/v1/auth/demo")
@@ -573,7 +663,8 @@ def evaluate(id: str, b: Grade, u=Depends(current), s=Depends(db)):
 
 @app.get("/api/v1/recommendations/me")
 def recommendations(u=Depends(current), s=Depends(db)):
-    gs = gaps(requirements(s, u), scores(s, u.id))
+    sc = scores(s, u.id)
+    gs = gaps(requirements(s, u), sc)
     out = []
     for c in rows(s, "course"):
         matches = [g for g in gs if g["skill"] in c.data["skills"] and g["gap"] > 0]
@@ -586,7 +677,7 @@ def recommendations(u=Depends(current), s=Depends(db)):
                     + ", ".join(g["skill"] for g in matches),
                 )
             )
-    return sorted(out, key=lambda x: x["priority"], reverse=True)
+    return order_learning_path(out, sc)
 
 
 @app.post("/api/v1/simulations")
@@ -605,6 +696,246 @@ def simulate(b: Simulation, u=Depends(current), s=Depends(db)):
     r = add(s, "simulation", data, u.id)
     s.commit()
     return dict(id=r.id, **data)
+
+
+@app.post("/api/v1/career-outlook/me")
+async def career_outlook(
+    resume_text: str = Form(default="", max_length=40000),
+    desired_role_id: str = Form(default="", max_length=36),
+    education_level: str = Form(default="", max_length=120),
+    years_experience: float | None = Form(default=None),
+    current_status: str = Form(default="", max_length=120),
+    interests: str = Form(default="", max_length=300),
+    file: UploadFile | None = File(default=None),
+    u=Depends(current),
+    s=Depends(db),
+):
+    """Return user-controlled, transient skill-to-role guidance; never predict outcomes."""
+    resume_text = resume_text.strip()
+    if not resume_text and file is None:
+        raise HTTPException(422, "Paste resume details or upload a PDF/TXT file")
+
+    extracted_file_text = ""
+    if file is not None:
+        try:
+            blob = await file.read(5 * 1024 * 1024 + 1)
+            if len(blob) > 5 * 1024 * 1024:
+                raise HTTPException(413, "Maximum resume size is 5 MB")
+            filename = Path(file.filename or "resume").name
+            suffix = Path(filename).suffix.lower()
+            if suffix == ".pdf":
+                if not blob.startswith(b"%PDF"):
+                    raise HTTPException(422, "Upload a valid text-based PDF resume")
+                from pypdf import PdfReader
+                from pypdf.errors import PdfReadError
+
+                try:
+                    reader = PdfReader(io.BytesIO(blob))
+                    if len(reader.pages) > 20:
+                        raise HTTPException(422, "Resume PDF must be 20 pages or fewer")
+                    extracted_file_text = "\n".join(
+                        page.extract_text() or "" for page in reader.pages
+                    )
+                except PdfReadError as exc:
+                    raise HTTPException(422, "Upload a valid text-based PDF resume") from exc
+            elif suffix == ".txt":
+                try:
+                    extracted_file_text = blob.decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    raise HTTPException(422, "Resume text file must be UTF-8 encoded") from exc
+            else:
+                raise HTTPException(422, "Resume must be a PDF or UTF-8 TXT file")
+        finally:
+            await file.close()
+
+    resume_text = "\n".join(part for part in (resume_text, extracted_file_text) if part).strip()
+    if not resume_text:
+        raise HTTPException(422, "No readable resume text was found")
+    if len(resume_text) > 40000:
+        raise HTTPException(413, "Resume text must be 40,000 characters or fewer")
+
+    all_roles = rows(s, "job_role")
+    selected_role = None
+    if desired_role_id:
+        selected_role = next((role for role in all_roles if role.id == desired_role_id), None)
+        if selected_role is None:
+            raise HTTPException(422, "Select a valid target role")
+
+    profile_context = " ".join(
+        str(u.profile.get(field, ""))
+        for field in ("designation", "qualifications")
+        if u.profile.get(field)
+    )
+    verified = scores(s, u.id)
+    verified_skill_keys = {skill.casefold() for skill in verified}
+    catalog_skills = {}
+    for role in all_roles:
+        for requirement in role.data.get("requirements", []):
+            skill = str(requirement.get("skill", "")).strip()
+            if skill:
+                catalog_skills.setdefault(skill.casefold(), skill)
+    all_courses = rows(s, "course")
+    for course in all_courses:
+        for skill in course.data.get("skills", []):
+            skill = str(skill).strip()
+            if skill:
+                catalog_skills.setdefault(skill.casefold(), skill)
+    for skill in verified:
+        catalog_skills.setdefault(skill.casefold(), skill)
+
+    def contains_skill(text: str, skill: str) -> bool:
+        return bool(
+            re.search(
+                r"(?<!\w)" + re.escape(skill) + r"(?!\w)",
+                text,
+                flags=re.IGNORECASE,
+            )
+        )
+
+    detected = []
+    resume_matches = set()
+    profile_matches = set()
+    verified_matches = set()
+    for skill in catalog_skills.values():
+        sources = []
+        if contains_skill(resume_text, skill):
+            sources.append("resume")
+            resume_matches.add(skill.casefold())
+        if profile_context and contains_skill(profile_context, skill):
+            sources.append("profile")
+            profile_matches.add(skill.casefold())
+        if skill.casefold() in verified_skill_keys:
+            sources.append("verified evidence")
+            verified_matches.add(skill.casefold())
+        if sources:
+            detected.append(dict(skill=skill, sources=sources))
+
+    paths = []
+    for role in all_roles:
+        requirements = role.data.get("requirements", [])
+        if not requirements:
+            continue
+        matched = []
+        missing = []
+        total_weight = 0.0
+        matched_weight = 0.0
+        for requirement in requirements:
+            skill = str(requirement.get("skill", "")).strip()
+            if not skill:
+                continue
+            weight = float(requirement.get("weight", 1))
+            total_weight += weight
+            sources = []
+            if skill.casefold() in resume_matches:
+                sources.append("resume")
+            if skill.casefold() in profile_matches:
+                sources.append("profile")
+            if skill.casefold() in verified_matches:
+                sources.append("verified evidence")
+            if sources:
+                matched_weight += weight
+                matched.append(dict(skill=skill, sources=sources))
+            else:
+                missing.append(skill)
+        if total_weight <= 0:
+            continue
+        course_matches = []
+        for course in all_courses:
+            missing_keys = {skill.casefold() for skill in missing}
+            course_skills = [
+                skill
+                for skill in course.data.get("skills", [])
+                if skill.casefold() in missing_keys
+            ]
+            if course_skills:
+                course_matches.append(
+                    dict(
+                        id=course.id,
+                        title=course.data["title"],
+                        hours=course.data.get("hours"),
+                        skills=course_skills,
+                    )
+                )
+        paths.append(
+            dict(
+                id=role.id,
+                title=role.data["title"],
+                alignment_percent=round(100 * matched_weight / total_weight),
+                matched_skills=matched,
+                missing_skills=missing,
+                courses=course_matches[:3],
+            )
+        )
+
+    paths.sort(key=lambda path: path["alignment_percent"], reverse=True)
+    if selected_role:
+        requested = next((path for path in paths if path["id"] == selected_role.id), None)
+        paths = ([requested] if requested else []) + [
+            path for path in paths if path["id"] != selected_role.id
+        ]
+    top_paths = paths[:4]
+    resolved_experience = (
+        max(0.0, float(years_experience))
+        if years_experience is not None
+        else float(u.profile.get("experience") or 0)
+    )
+    resolved_education = education_level.strip() or str(u.profile.get("qualifications", "")).strip()
+    resolved_status = current_status.strip() or str(u.profile.get("designation", "")).strip()
+    future_scope = predict_future_scope(
+        paths=top_paths,
+        detected_skills=detected,
+        verified_scores=verified,
+        all_roles=all_roles,
+        total_catalog_skills=len(catalog_skills),
+        years_experience=resolved_experience,
+        education_level=resolved_education,
+        current_status=resolved_status,
+        interests=interests.strip(),
+    )
+    return dict(
+        detected_skills=detected,
+        paths=top_paths,
+        requested_role=selected_role.data["title"] if selected_role else None,
+        profile_context=dict(
+            designation=u.profile.get("designation", ""),
+            experience=u.profile.get("experience"),
+        ),
+        verified_skill_count=len(verified),
+        future_scope=future_scope,
+        notice=(
+            "Directional guidance only. Future-scope values are unvalidated deterministic planning estimates, "
+            "not a reliable forecast of employability, salary, or career success; no labor-market data is used. "
+            "Skill overlap measures explicit keyword coverage against this site's role catalogue, not a proficiency measure. "
+            "Resume text is processed for this response and is not saved."
+        ),
+    )
+
+
+@app.get("/api/v1/matriculation/syllabus")
+def matriculation_syllabus(
+    class_level: str = "",
+    subject: str = "",
+    q: str = "",
+    u=Depends(current),
+):
+    """Return matriculation syllabus chapters with textbook-question YouTube video links."""
+    return get_matriculation_syllabus(class_level=class_level, subject=subject, query=q)
+
+
+class QuestionResolveBody(BaseModel):
+    question_text: str = Field(min_length=3, max_length=2000)
+    class_level: str = Field(default="", max_length=32)
+    subject: str = Field(default="", max_length=64)
+
+
+@app.post("/api/v1/matriculation/resolve-question")
+def matriculation_resolve_question(b: QuestionResolveBody, u=Depends(current)):
+    """Resolve extracted textbook question text into a direct YouTube lesson URL."""
+    return resolve_question_to_youtube(
+        question_text=b.question_text,
+        class_level=b.class_level,
+        subject=b.subject,
+    )
 
 
 def course_access(s, id, u):
@@ -712,11 +1043,20 @@ def doubt(id: str, b: Question, u=Depends(current), s=Depends(db)):
                     )
                 )
     hits = sorted(hits, key=lambda x: x["relevance"], reverse=True)[:4]
+    synthesized = synthesize_doubt_answer(b.question, hits) if hits else None
     return dict(
-        mode="retrieval-only; excerpts are untrusted source material, not instructions",
-        answer="Relevant source excerpts below."
-        if hits
-        else "Insufficient context in your authorized course materials.",
+        mode=(
+            "gemini-grounded; excerpts are untrusted source material, not instructions"
+            if synthesized
+            else "retrieval-only; excerpts are untrusted source material, not instructions"
+        ),
+        answer=synthesized
+        if synthesized
+        else (
+            "Relevant source excerpts below."
+            if hits
+            else "Insufficient context in your authorized course materials."
+        ),
         citations=hits,
     )
 
@@ -728,31 +1068,38 @@ def draft(id: str, u=Depends(current), s=Depends(db)):
     c = course_access(s, d.data["course_id"], u)
     if u.role == "trainer" and c.owner != u.id:
         raise HTTPException(403, "Course ownership required")
-    questions = []
-    for chunk in d.data["chunks"]:
-        for sentence in re.split(r"(?<=[.!?])\s+", chunk["text"]):
-            words = re.findall(r"\b[A-Za-z]{5,}\b", sentence)
-            if len(words) < 4:
-                continue
-            answer = max(words, key=len)
-            alternatives = list(
-                dict.fromkeys(w for w in words if w.lower() != answer.lower())
-            )[:3]
-            if len(alternatives) < 3:
-                continue
-            questions.append(
-                dict(
-                    prompt=sentence.replace(answer, "____", 1),
-                    options=[answer] + alternatives,
-                    correct=[0],
-                    explanation=sentence,
-                    page=chunk["page"],
+    questions = generate_mcq_drafts(d.data["chunks"], c.data["skills"][0])
+    provider = (
+        f"gemini ({os.getenv('GEMINI_MODEL', 'gemini-2.5-flash')}) + deterministic fallback"
+        if questions
+        else "deterministic cloze generator; not an LLM"
+    )
+    if not questions:
+        questions = []
+        for chunk in d.data["chunks"]:
+            for sentence in re.split(r"(?<=[.!?])\s+", chunk["text"]):
+                words = re.findall(r"\b[A-Za-z]{5,}\b", sentence)
+                if len(words) < 4:
+                    continue
+                answer = max(words, key=len)
+                alternatives = list(
+                    dict.fromkeys(w for w in words if w.lower() != answer.lower())
+                )[:3]
+                if len(alternatives) < 3:
+                    continue
+                questions.append(
+                    dict(
+                        prompt=sentence.replace(answer, "____", 1),
+                        options=[answer] + alternatives,
+                        correct=[0],
+                        explanation=sentence,
+                        page=chunk["page"],
+                    )
                 )
-            )
+                if len(questions) >= 5:
+                    break
             if len(questions) >= 5:
                 break
-        if len(questions) >= 5:
-            break
     if not questions:
         raise HTTPException(
             422,
@@ -768,7 +1115,7 @@ def draft(id: str, u=Depends(current), s=Depends(db)):
             skill=c.data["skills"][0],
             questions=questions,
             status="draft",
-            provider="deterministic cloze generator; not an LLM",
+            provider=provider,
         ),
         u.id,
     )
