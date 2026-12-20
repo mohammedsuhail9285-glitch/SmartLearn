@@ -1,8 +1,9 @@
 import os
+import tempfile
 
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["JWT_SECRET"] = "test-secret-for-local-testing-only-123456789"
-os.environ["UPLOAD_DIR"] = "/tmp/statskill-test-uploads"
+os.environ["UPLOAD_DIR"] = os.path.join(tempfile.gettempdir(), "statskill-test-uploads")
 from sqlalchemy import create_engine, select
 from sqlalchemy.pool import StaticPool
 from app import db
@@ -790,3 +791,16 @@ def test_prerequisite_learning_path_and_health_ai_mode(c, monkeypatch):
     for r in recs:
         assert "prerequisites_missing" in r
         assert "prerequisites_met" in r
+
+
+def test_trainer_intervention_nudge(c):
+    h = auth(c)
+    t = auth(c, "trainer")
+    me = c.get("/api/v1/auth/me", headers=h).json()
+    res = c.post(f"/api/v1/trainer/interventions/{me['id']}/nudge", headers=h)
+    assert res.status_code == 403
+    nudge = c.post(f"/api/v1/trainer/interventions/{me['id']}/nudge", headers=t)
+    assert nudge.status_code == 200
+    assert nudge.json()["ok"] is True
+    notifs = c.get("/api/v1/notifications/me", headers=h).json()
+    assert any("Trainer Review Nudge:" in n["title"] for n in notifs)

@@ -445,6 +445,31 @@ function App() {
                 <GoogleMark /> Continue with Google
               </button>
             )}
+            {health.data?.demo && (
+              <div className="auth-demo-row">
+                <span>Demo Access:</span>
+                <div className="auth-demo-btns">
+                  {(["student", "trainer", "admin"] as const).map((r) => (
+                    <button
+                      type="button"
+                      key={r}
+                      disabled={busy}
+                      onClick={() =>
+                        act(async () => {
+                          const res = await api.post("/auth/demo", { role: r });
+                          sessionStorage.setItem("access", res.data.access_token);
+                          sessionStorage.setItem("refresh", res.data.refresh_token);
+                          setUser(res.data.user);
+                          nav("/dashboard");
+                        })
+                      }
+                    >
+                      {r[0].toUpperCase() + r.slice(1)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="auth-security-note">
               <Shield size={14} />
               <span>Password-protected access · Argon2 &amp; JWT secured</span>
@@ -700,6 +725,7 @@ function Workspace({
   act: Act;
   busy: boolean;
 }) {
+  const { t } = useTranslation();
   const nav = useNavigate();
   const twin = useData<Twin>("twin", "/skill-twin/me"),
     courses = useData<Course[]>("courses", "/courses"),
@@ -782,9 +808,9 @@ function Workspace({
     return (
       <>
         {heading(
-          "YOUR LEARNING, WITH DIRECTION",
-          `Good to see you, ${u.name.split(" ")[0]}.`,
-          "Every skill you build is a step towards what’s next.",
+          t("overview_eyebrow"),
+          `${t("overview_greeting")}, ${u.name.split(" ")[0]}.`,
+          t("overview_sub"),
         )}
         <div className="hero">
           <div>
@@ -800,7 +826,7 @@ function Workspace({
               for the role you want to grow into.
             </p>
             <button onClick={() => nav("/assessments")}>
-              Discover my skills <ArrowRight size={17} />
+              {t("discover_skills")} <ArrowRight size={17} />
             </button>
             <small>
               <Shield size={13} /> Evidence-based. Always explainable.
@@ -923,11 +949,11 @@ function Workspace({
         </div>
         <div className="section-title">
           <div>
-            <h2>Learning that moves you forward</h2>
-            <p>Matched to the skills your next role needs.</p>
+            <h2>{t("recs_title")}</h2>
+            <p>{t("recs_sub")}</p>
           </div>
           <Link to="/courses">
-            Explore all courses <ArrowRight size={15} />
+            {t("explore_courses_link")} <ArrowRight size={15} />
           </Link>
         </div>
         <div className="course-grid">
@@ -949,9 +975,9 @@ function Workspace({
     return (
       <>
         {heading(
-          "YOUR DYNAMIC SKILL TWIN",
-          "Capability, backed by evidence.",
-          "Latest verified assessment scores; freshness is separate from mastery.",
+          t("twin_eyebrow"),
+          t("twin_title"),
+          t("twin_sub"),
         )}
         <div className="toolbar">
           {roleSelect}
@@ -963,7 +989,7 @@ function Workspace({
               )
             }
           >
-            <Download size={16} /> Skill Passport
+            <Download size={16} /> {t("skill_passport")}
           </button>
         </div>
         <div className="two-col">
@@ -1286,9 +1312,9 @@ function Workspace({
     return (
       <>
         {heading(
-          "EXPLORE THE POSSIBILITIES",
-          "Your what-if learning studio.",
-          "Illustrative assumptions, not guaranteed predictions. Never changes verified evidence.",
+          t("sim_eyebrow"),
+          t("sim_title"),
+          t("sim_sub"),
         )}
         <div className="two-col">
           <section className="card">
@@ -1312,7 +1338,7 @@ function Workspace({
               </label>
             ))}
             <button onClick={() => runSim(checked)}>
-              Explore this path <Sparkles size={16} />
+              {t("sim_explore_btn")} <Sparkles size={16} />
             </button>
           </section>
           <section className="card">
@@ -2406,8 +2432,7 @@ function Assistant({ cs, act }: { cs: Course[]; act: Act }) {
         <span className="eyebrow">LEARN WITH YOUR SOURCES</span>
         <h1>A little clarity goes a long way.</h1>
         <p>
-          Authorized course materials only. Local retrieval returns excerpts,
-          not fabricated AI answers.
+          Source-grounded AI answers with page citations (automatic offline fallback).
         </p>
       </div>
       <section className="card">
@@ -2725,7 +2750,7 @@ function Trainer({ cs, act }: { cs: Course[]; act: Act }) {
       </section>
       <CourseAuthor act={act} />
       <AssessmentAuthor act={act} />
-      <Interventions />
+      <Interventions act={act} />
     </>
   );
 }
@@ -3872,11 +3897,11 @@ function Enquiries() {
     </section>
   );
 }
-function Interventions() {
-  const q = useData<{ student: string; reason: string; action: string }[]>(
-    "interventions",
-    "/trainer/interventions",
-  );
+function Interventions({ act }: { act: Act }) {
+  const q = useData<
+    { student_id: string; student: string; reason: string; action: string }[]
+  >("interventions", "/trainer/interventions");
+  const [nudged, setNudged] = useState<Record<string, boolean>>({});
   return (
     <section className="card">
       <h3>Early support signals</h3>
@@ -3885,10 +3910,25 @@ function Interventions() {
       </p>
       {q.data?.length ? (
         q.data.map((x, i) => (
-          <div className="lesson" key={i}>
-            <b>{x.student}</b>
-            <p>{x.reason}</p>
-            <p>{x.action}</p>
+          <div className="lesson between" key={x.student_id || i}>
+            <div>
+              <b>{x.student}</b>
+              <p>{x.reason}</p>
+              <p>{x.action}</p>
+            </div>
+            <button
+              type="button"
+              className="secondary"
+              disabled={!!nudged[x.student_id]}
+              onClick={() =>
+                act(async () => {
+                  await api.post(`/trainer/interventions/${x.student_id}/nudge`);
+                  setNudged((prev) => ({ ...prev, [x.student_id]: true }));
+                })
+              }
+            >
+              {nudged[x.student_id] ? "Nudge sent" : "Send Review Nudge"}
+            </button>
           </div>
         ))
       ) : (

@@ -1481,12 +1481,33 @@ def interventions(u=Depends(current), s=Depends(db)):
         if failures >= 2:
             out.append(
                 dict(
+                    student_id=student.id,
                     student=student.name,
                     reason=f"{failures} assessment scores below 60%",
                     action="Offer a targeted review session and a lower-difficulty practice exercise.",
                 )
             )
     return out
+
+
+@app.post("/api/v1/trainer/interventions/{student_id}/nudge")
+def nudge_student(student_id: str, u=Depends(current), s=Depends(db)):
+    staff(u)
+    student = s.get(User, student_id)
+    if not student or student.role != "student":
+        raise HTTPException(404, "Student not found")
+    add(
+        s,
+        "notification",
+        dict(
+            title="Trainer Review Nudge: Targeted review session and practice exercise recommended.",
+            read=False,
+        ),
+        student.id,
+    )
+    audit(s, u, "trainer_nudge", student.id)
+    s.commit()
+    return {"ok": True, "student_id": student.id}
 
 
 @app.get("/api/v1/gamification/me")
