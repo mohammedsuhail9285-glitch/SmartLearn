@@ -1,0 +1,215 @@
+import { useState } from "react";
+import { ShieldCheck, Printer, X } from "lucide-react";
+import type { Gap } from "../types";
+
+interface SkillPassportButtonProps {
+  learnerName: string;
+  learnerEmail?: string;
+  targetRole?: string;
+  readiness: number;
+  competencies: Gap[];
+}
+
+interface AttestationReceipt {
+  hash: string;
+  generatedAt: string;
+}
+
+async function computeSha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = await window.crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function getStatus(score: number): "Verified" | "In Progress" | "No Evidence" {
+  if (score >= 70) return "Verified";
+  if (score > 0) return "In Progress";
+  return "No Evidence";
+}
+
+export function SkillPassportButton({
+  learnerName,
+  learnerEmail,
+  targetRole,
+  readiness,
+  competencies,
+}: SkillPassportButtonProps) {
+  const [receipt, setReceipt] = useState<AttestationReceipt | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function handleOpenPassport() {
+    setBusy(true);
+    try {
+      const generatedAt = new Date().toISOString();
+      const canonicalPayload = JSON.stringify({
+        issuer: "STATSKILL AI (SIH26101)",
+        learner: { name: learnerName, email: learnerEmail || "" },
+        target_role: targetRole || "Unassigned",
+        readiness_percent: readiness,
+        competencies: competencies.map((c) => {
+          const score = Math.max(0, Math.round(c.current));
+          return {
+            skill: c.skill,
+            score,
+            target: c.target,
+            gap: Math.max(0, Math.round(c.gap)),
+            status: getStatus(score),
+          };
+        }),
+        generated_at: generatedAt,
+      });
+      const hash = await computeSha256Hex(canonicalPayload);
+      setReceipt({ hash, generatedAt });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        className="secondary no-print"
+        disabled={busy}
+        onClick={handleOpenPassport}
+      >
+        <ShieldCheck size={16} />
+        {busy ? "Generating receipt…" : "Export Skill Passport"}
+      </button>
+
+      {receipt && (
+        <div
+          className="passport-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Verified Skill Passport"
+        >
+          <div className="passport-modal-shell w-full max-w-3xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="no-print flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-3">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                Print Preview · Tamper-Evident Receipt
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="py-1.5 px-3 text-xs"
+                  onClick={() => window.print()}
+                >
+                  <Printer size={14} /> Print / Save PDF
+                </button>
+                <button
+                  type="button"
+                  className="secondary py-1.5 px-2.5 text-xs"
+                  aria-label="Close passport preview"
+                  onClick={() => setReceipt(null)}
+                >
+                  <X size={14} /> Close
+                </button>
+              </div>
+            </div>
+
+            <div className="skill-passport-sheet p-6 md:p-8 text-slate-900">
+              <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
+                <div>
+                  <p className="m-0 text-[11px] font-bold uppercase tracking-widest text-indigo-600">
+                    STATSKILL AI — Verified Skill Passport (SIH26101)
+                  </p>
+                  <h2 className="m-0 mt-1 text-xl font-bold text-slate-900">
+                    {learnerName}
+                  </h2>
+                  {learnerEmail && (
+                    <p className="m-0 text-xs text-slate-500">{learnerEmail}</p>
+                  )}
+                </div>
+                <div className="text-right">
+                  <span className="block text-[11px] font-semibold uppercase text-slate-500">
+                    Target Role Readiness
+                  </span>
+                  <strong className="text-2xl font-extrabold text-indigo-700">
+                    {readiness}%
+                  </strong>
+                  <span className="block text-xs text-slate-600">
+                    {targetRole || "Target role not selected"}
+                  </span>
+                </div>
+              </header>
+
+              <div className="mt-5 overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
+                      <th className="py-2 pr-3">Competency</th>
+                      <th className="py-2 px-3">Score</th>
+                      <th className="py-2 px-3">Target</th>
+                      <th className="py-2 px-3">Gap</th>
+                      <th className="py-2 pl-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {competencies.length ? (
+                      competencies.map((c) => {
+                        const score = Math.max(0, Math.round(c.current));
+                        const gap = Math.max(0, Math.round(c.gap));
+                        const status = getStatus(score);
+                        const statusClass =
+                          status === "Verified"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : status === "In Progress"
+                              ? "bg-blue-100 text-blue-800"
+                              : "bg-slate-100 text-slate-700";
+                        return (
+                          <tr key={c.skill} className="border-b border-slate-100">
+                            <td className="py-2.5 pr-3 font-semibold text-slate-900">
+                              {c.skill}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono">{score}%</td>
+                            <td className="py-2.5 px-3 font-mono">{c.target}%</td>
+                            <td className="py-2.5 px-3 font-mono">
+                              {gap > 0 ? `+${gap} pts` : "0"}
+                            </td>
+                            <td className="py-2.5 pl-3">
+                              <span
+                                className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${statusClass}`}
+                              >
+                                {status}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr>
+                        <td colSpan={5} className="py-4 text-center text-slate-500">
+                          No competencies mapped yet (0% / No Evidence).
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <footer className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4 text-[11px] text-slate-600">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <strong className="text-slate-800">
+                    SHA-256 Attestation Receipt
+                  </strong>
+                  <span>
+                    Generated: {new Date(receipt.generatedAt).toLocaleString()}
+                  </span>
+                </div>
+                <p className="m-0 font-mono text-[11px] text-slate-700">
+                  Short digest: {receipt.hash.slice(0, 16)}…{receipt.hash.slice(-12)}
+                </p>
+                <p className="m-0 mt-1 font-mono text-[10px] break-all text-slate-500">
+                  Full SHA-256: {receipt.hash}
+                </p>
+              </footer>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

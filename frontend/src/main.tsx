@@ -4,6 +4,7 @@ import { useData } from "./hooks";
 import type { Act } from "./hooks";
 import { Stat } from "./components/ui/Stat";
 import { SkillUnlockMap } from "./components/SkillUnlockMap";
+import { SkillPassportButton } from "./components/SkillPassportButton";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -992,6 +993,13 @@ function Workspace({
           >
             <Download size={16} /> {t("skill_passport")}
           </button>
+          <SkillPassportButton
+            learnerName={u.name}
+            learnerEmail={u.email}
+            targetRole={target?.title}
+            readiness={tw.readiness}
+            competencies={tw.gaps}
+          />
         </div>
         <div className="two-col">
           <section className="card">

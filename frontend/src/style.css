@@ -3212,6 +3212,28 @@ fieldset {
     grid-template-columns: 1fr;
   }
 }
+
+@media print {
+  .sidebar,
+  .topbar,
+  .no-print {
+    display: none !important;
+  }
+  .main {
+    margin-left: 0 !important;
+    padding: 0 !important;
+  }
+  .passport-modal-backdrop {
+    position: static !important;
+    background: transparent !important;
+    padding: 0 !important;
+  }
+  .passport-modal-shell {
+    border: 0 !important;
+    box-shadow: none !important;
+    max-width: 100% !important;
+  }
+}
 @media (min-width: 901px) {
   .auth {
     height: 100vh;
