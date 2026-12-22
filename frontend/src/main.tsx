@@ -5,6 +5,7 @@ import type { Act } from "./hooks";
 import { Stat } from "./components/ui/Stat";
 import { SkillUnlockMap } from "./components/SkillUnlockMap";
 import { SkillPassportButton } from "./components/SkillPassportButton";
+import { RoleDiffPanel } from "./components/RoleDiffPanel";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -1408,6 +1409,11 @@ function Workspace({
             </p>
           </section>
         </div>
+        <RoleDiffPanel
+          roles={roles.data || []}
+          skills={tw.skills}
+          gaps={tw.gaps}
+        />
       </>
     );
   }

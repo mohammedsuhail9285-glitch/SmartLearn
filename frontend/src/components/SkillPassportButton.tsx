@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ShieldCheck, Printer, X } from "lucide-react";
+import { ShieldCheck, Printer, X, Copy, Check } from "lucide-react";
 import type { Gap } from "../types";
 
 interface SkillPassportButtonProps {
@@ -13,6 +13,7 @@ interface SkillPassportButtonProps {
 interface AttestationReceipt {
   hash: string;
   generatedAt: string;
+  canonicalJson: string;
 }
 
 async function computeSha256Hex(text: string): Promise<string> {
@@ -38,6 +39,13 @@ export function SkillPassportButton({
 }: SkillPassportButtonProps) {
   const [receipt, setReceipt] = useState<AttestationReceipt | null>(null);
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [verifyJson, setVerifyJson] = useState("");
+  const [verifyHash, setVerifyHash] = useState("");
+  const [verifyStatus, setVerifyStatus] = useState<
+    "idle" | "match" | "mismatch" | "error"
+  >("idle");
+  const [verifyMessage, setVerifyMessage] = useState("");
 
   async function handleOpenPassport() {
     setBusy(true);
@@ -61,9 +69,53 @@ export function SkillPassportButton({
         generated_at: generatedAt,
       });
       const hash = await computeSha256Hex(canonicalPayload);
-      setReceipt({ hash, generatedAt });
+      setReceipt({ hash, generatedAt, canonicalJson: canonicalPayload });
+      setCopied(false);
+      setVerifyStatus("idle");
+      setVerifyMessage("");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleCopyCanonical() {
+    if (!receipt) return;
+    try {
+      await navigator.clipboard.writeText(receipt.canonicalJson);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setVerifyJson(receipt.canonicalJson);
+    }
+  }
+
+  async function handleVerifyReceipt() {
+    const rawJson = verifyJson.trim();
+    const expected = verifyHash.trim().toLowerCase();
+    if (!rawJson) {
+      setVerifyStatus("error");
+      setVerifyMessage("Paste a canonical JSON payload to verify.");
+      return;
+    }
+    try {
+      JSON.parse(rawJson);
+    } catch {
+      setVerifyStatus("error");
+      setVerifyMessage("Invalid JSON payload — check formatting and try again.");
+      return;
+    }
+    if (!expected) {
+      setVerifyStatus("error");
+      setVerifyMessage("Paste the expected SHA-256 hex digest.");
+      return;
+    }
+    const computed = await computeSha256Hex(rawJson);
+    if (computed.toLowerCase() === expected) {
+      setVerifyStatus("match");
+      setVerifyMessage("Match — Untampered");
+    } else {
+      setVerifyStatus("mismatch");
+      setVerifyMessage("Mismatch — Payload Altered");
     }
   }
 
@@ -195,9 +247,19 @@ export function SkillPassportButton({
                   <strong className="text-slate-800">
                     SHA-256 Attestation Receipt
                   </strong>
-                  <span>
-                    Generated: {new Date(receipt.generatedAt).toLocaleString()}
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <span>
+                      Generated: {new Date(receipt.generatedAt).toLocaleString()}
+                    </span>
+                    <button
+                      type="button"
+                      className="secondary no-print print:hidden py-1 px-2 text-[11px]"
+                      onClick={handleCopyCanonical}
+                    >
+                      {copied ? <Check size={12} /> : <Copy size={12} />}
+                      {copied ? "Copied!" : "Copy canonical JSON"}
+                    </button>
+                  </div>
                 </div>
                 <p className="m-0 font-mono text-[11px] text-slate-700">
                   Short digest: {receipt.hash.slice(0, 16)}…{receipt.hash.slice(-12)}
@@ -206,6 +268,58 @@ export function SkillPassportButton({
                   Full SHA-256: {receipt.hash}
                 </p>
               </footer>
+
+              <details className="no-print print:hidden mt-4 rounded-xl border border-slate-200 bg-white p-4 text-xs">
+                <summary className="font-semibold text-slate-800 cursor-pointer">
+                  Verify a Receipt (Offline SHA-256 Check)
+                </summary>
+                <div className="mt-3 grid gap-3">
+                  <label className="text-slate-700 font-medium">
+                    Canonical JSON payload
+                    <textarea
+                      rows={3}
+                      value={verifyJson}
+                      onChange={(e) => setVerifyJson(e.target.value)}
+                      placeholder='Paste canonical JSON payload here…'
+                      className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-mono text-[11px]"
+                    />
+                  </label>
+                  <label className="text-slate-700 font-medium">
+                    Expected SHA-256 hex digest
+                    <input
+                      type="text"
+                      value={verifyHash}
+                      onChange={(e) => setVerifyHash(e.target.value)}
+                      placeholder="64-character SHA-256 hex hash…"
+                      className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-mono text-[11px]"
+                    />
+                  </label>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      className="py-1.5 px-3 text-xs"
+                      onClick={handleVerifyReceipt}
+                    >
+                      Verify Hash
+                    </button>
+                    {verifyStatus === "match" && (
+                      <span className="inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
+                        {verifyMessage}
+                      </span>
+                    )}
+                    {verifyStatus === "mismatch" && (
+                      <span className="inline-block rounded-full bg-rose-100 px-3 py-1 text-xs font-semibold text-rose-800">
+                        {verifyMessage}
+                      </span>
+                    )}
+                    {verifyStatus === "error" && (
+                      <span role="alert" className="text-xs font-medium text-rose-600">
+                        {verifyMessage}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </details>
             </div>
           </div>
         </div>
