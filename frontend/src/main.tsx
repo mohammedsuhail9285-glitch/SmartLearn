@@ -3,6 +3,7 @@ import { Empty } from "./components/ui/Empty";
 import { useData } from "./hooks";
 import type { Act } from "./hooks";
 import { Stat } from "./components/ui/Stat";
+import { SkillUnlockMap } from "./components/SkillUnlockMap";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -1011,6 +1012,23 @@ function Workspace({
             </small>
           </section>
         </div>
+        <SkillUnlockMap
+          competencies={tw.gaps.map((g) => ({
+            skill: g.skill,
+            current: g.current,
+            target: g.target,
+            courseId: cs.find((c) => c.skills.includes(g.skill))?.id,
+          }))}
+          targetRole={target?.title}
+          readiness={tw.readiness}
+          onOpenModule={(courseId) => {
+            const found = cs.find((c) => c.id === courseId);
+            if (found) {
+              setSelected(found);
+              nav("/courses");
+            }
+          }}
+        />
         <section className="card">
           <h3>Skill gaps & priorities</h3>
           {tw.gaps.length ? (
