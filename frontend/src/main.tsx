@@ -176,6 +176,8 @@ function App() {
   if (page === "offline") return <OfflineStudy />;
   if (page.startsWith("public/"))
     return <PublicPortfolio slug={page.split("/")[1]} />;
+  if (page.startsWith("verify/"))
+    return <VerifyPassport hash={page.split("/")[1]} />;
   if (!u)
     return (
       <div className="auth">
@@ -1413,6 +1415,15 @@ function Workspace({
           roles={roles.data || []}
           skills={tw.skills}
           gaps={tw.gaps}
+          activeTargetId={u.target}
+          onSelectTargetRole={(roleId) =>
+            act(() =>
+              api.put("/students/me/target-role", { role_id: roleId }),
+            )
+          }
+          onExportPdf={() =>
+            act(() => download("/skill-passport/me/pdf", "skill-passport.pdf"))
+          }
         />
       </>
     );
@@ -2488,15 +2499,64 @@ function Assistant({ cs, act }: { cs: Course[]; act: Act }) {
           onSubmit={(e) => {
             e.preventDefault();
             const f = new FormData(e.currentTarget);
-            act(async () =>
-              setAnswer(
-                (
-                  await api.post(`/courses/${cid}/doubt-assistant`, {
-                    question: f.get("question"),
-                  })
-                ).data,
-              ),
-            );
+            const question = String(f.get("question") || "");
+            act(async () => {
+              const token = sessionStorage.getItem("access");
+              const res = await fetch(
+                `/api/v1/courses/${cid}/doubt-assistant/stream`,
+                {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                  },
+                  body: JSON.stringify({ question }),
+                },
+              );
+              if (!res.ok || !res.body) {
+                setAnswer(
+                  (
+                    await api.post(`/courses/${cid}/doubt-assistant`, {
+                      question,
+                    })
+                  ).data,
+                );
+                return;
+              }
+              const reader = res.body.getReader();
+              const decoder = new TextDecoder();
+              let buffer = "";
+              let acc = "";
+              setAnswer({ answer: "", mode: "streaming…", citations: [] });
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const events = buffer.split("\n\n");
+                buffer = events.pop() || "";
+                for (const evt of events) {
+                  const line = evt
+                    .split("\n")
+                    .find((l) => l.startsWith("data: "));
+                  if (!line) continue;
+                  const msg = JSON.parse(line.slice(6));
+                  if (msg.type === "delta") {
+                    acc += msg.text;
+                    setAnswer({
+                      answer: acc,
+                      mode: "streaming…",
+                      citations: [],
+                    });
+                  } else if (msg.type === "done") {
+                    setAnswer({
+                      answer: acc || "Relevant source excerpts below.",
+                      mode: msg.mode,
+                      citations: msg.citations || [],
+                    });
+                  }
+                }
+              }
+            });
           }}
         >
           <label>
@@ -2722,7 +2782,18 @@ function Trainer({ cs, act }: { cs: Course[]; act: Act }) {
         ))}
       </section>
       <section className="card table-wrap">
-        <h3>Cohort competency heatmap</h3>
+        <div className="between" style={{ marginBottom: 8 }}>
+          <h3 style={{ margin: 0 }}>Cohort competency heatmap</h3>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() =>
+              act(() => download("/trainer/cohort-export.csv", "cohort-scores.csv"))
+            }
+          >
+            <Download size={15} /> Export Cohort CSV
+          </button>
+        </div>
         <p>
           Missing evidence is shown as —, never mastery. Only enrolled learners
           are visible to trainers.
@@ -2870,6 +2941,72 @@ function Notifications({ act }: { act: Act }) {
         )}
       </section>
     </>
+  );
+}
+function VerifyPassport({ hash }: { hash: string }) {
+  const q = useQuery({
+    queryKey: ["verify-passport", hash],
+    queryFn: async () => (await api.get(`/passport/verify/${hash}`)).data,
+  });
+  return (
+    <div className="public-page" style={{ margin: "32px auto" }}>
+      <header className="public-top">
+        <Logo />
+        <Link to="/welcome">
+          Back to platform <ArrowRight size={14} />
+        </Link>
+      </header>
+      <section className="card">
+        <span className="eyebrow">PUBLIC SKILL PASSPORT VERIFICATION</span>
+        {q.isLoading ? (
+          <p>Verifying SHA-256 passport receipt…</p>
+        ) : q.isError || !q.data ? (
+          <p role="alert" className="error">
+            Passport receipt not found or invalid hash.
+          </p>
+        ) : (
+          <>
+            <div className="between" style={{ marginTop: 8 }}>
+              <div>
+                <h1 style={{ margin: 0 }}>{q.data.learner_name}</h1>
+                <p style={{ margin: "4px 0 0" }}>
+                  Target role: <strong>{q.data.target_role}</strong> ·{" "}
+                  <strong>{q.data.readiness}%</strong> readiness
+                </p>
+              </div>
+              <span className="badge">Verified SHA-256 Receipt</span>
+            </div>
+            <p className="font-mono" style={{ fontSize: 11, marginTop: 12, wordBreak: "break-all" }}>
+              SHA-256: {q.data.hash} · Issued {new Date(q.data.generated_at).toLocaleString()}
+            </p>
+            <table style={{ marginTop: 14 }}>
+              <thead>
+                <tr>
+                  <th>Competency</th>
+                  <th>Score</th>
+                  <th>Target</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(q.data.competencies || []).map(
+                  (c: { skill: string; score: number; target: number; status: string }) => (
+                    <tr key={c.skill}>
+                      <td>{c.skill}</td>
+                      <td>{c.score}%</td>
+                      <td>{c.target}%</td>
+                      <td>
+                        <span className="badge">{c.status}</span>
+                      </td>
+                    </tr>
+                  ),
+                )}
+              </tbody>
+            </table>
+          </>
+        )}
+      </section>
+    </div>
   );
 }
 function PublicPortfolio({ slug }: { slug: string }) {

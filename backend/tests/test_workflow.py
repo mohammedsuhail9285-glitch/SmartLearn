@@ -804,3 +804,50 @@ def test_trainer_intervention_nudge(c):
     assert nudge.json()["ok"] is True
     notifs = c.get("/api/v1/notifications/me", headers=h).json()
     assert any("Trainer Review Nudge:" in n["title"] for n in notifs)
+
+
+def test_phase1_phase2_features(c):
+    from app.ai_service import check_ai_rate_limit, reset_ai_state
+
+    reset_ai_state()
+    for _ in range(30):
+        assert check_ai_rate_limit("u-test", limit=30, window=60) is True
+    assert check_ai_rate_limit("u-test", limit=30, window=60) is False
+    reset_ai_state()
+
+    h = auth(c)
+    t = auth(c, "trainer")
+    fake_hash = "a" * 64
+    res = c.post(
+        "/api/v1/passport/attest",
+        headers=h,
+        json={
+            "hash": fake_hash,
+            "learner_name": "Ananya Rao",
+            "target_role": "Data Analyst",
+            "readiness": 42.5,
+            "competencies": [
+                {"skill": "Python", "score": 85, "target": 80, "gap": 0, "status": "Verified"}
+            ],
+            "generated_at": "2026-12-28T10:00:00Z",
+        },
+    )
+    assert res.status_code == 200
+    pub = c.get(f"/api/v1/passport/verify/{fake_hash}")
+    assert pub.status_code == 200
+    assert pub.json()["valid"] is True
+    assert pub.json()["learner_name"] == "Ananya Rao"
+
+    csv_res = c.get("/api/v1/trainer/cohort-export.csv", headers=t)
+    assert csv_res.status_code == 200
+    assert "student,email,skill,score,needs_refresh" in csv_res.text
+
+    cid = c.get("/api/v1/courses", headers=h).json()[0]["id"]
+    c.post(f"/api/v1/courses/{cid}/enroll", headers=h)
+    stream_res = c.post(
+        f"/api/v1/courses/{cid}/doubt-assistant/stream",
+        headers=h,
+        json={"question": "sampling"},
+    )
+    assert stream_res.status_code == 200
+    assert '"type": "done"' in stream_res.text

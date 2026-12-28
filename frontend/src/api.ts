@@ -5,31 +5,40 @@ api.interceptors.request.use((c) => {
   if (token) c.headers.Authorization = `Bearer ${token}`;
   return c;
 });
-let renewing: Promise<string> | null = null;
+let refreshPromise: Promise<string> | null = null;
 api.interceptors.response.use(
   (r) => r,
   async (e) => {
     const config = e.config;
     if (
       e.response?.status === 401 &&
+      config &&
       !config._retry &&
-      !config.url.startsWith("/auth/")
+      !String(config.url || "").includes("/auth/")
     ) {
+      const refreshToken = sessionStorage.getItem("refresh");
+      if (!refreshToken) {
+        return Promise.reject(e);
+      }
       config._retry = true;
       try {
-        renewing ||= axios
-          .post("/api/v1/auth/refresh", {
-            refresh_token: sessionStorage.getItem("refresh"),
-          })
-          .then((r) => {
-            sessionStorage.setItem("access", r.data.access_token);
-            sessionStorage.setItem("refresh", r.data.refresh_token);
-            return r.data.access_token;
-          })
-          .finally(() => {
-            renewing = null;
-          });
-        await renewing;
+        if (!refreshPromise) {
+          refreshPromise = axios
+            .post("/api/v1/auth/refresh", {
+              refresh_token: refreshToken,
+            })
+            .then((r) => {
+              sessionStorage.setItem("access", r.data.access_token);
+              sessionStorage.setItem("refresh", r.data.refresh_token);
+              return r.data.access_token as string;
+            })
+            .finally(() => {
+              refreshPromise = null;
+            });
+        }
+        const nextAccess = await refreshPromise;
+        config.headers = config.headers || {};
+        config.headers.Authorization = `Bearer ${nextAccess}`;
         return api(config);
       } catch {
         sessionStorage.clear();

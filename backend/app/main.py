@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import jwt
 from argon2 import PasswordHasher
 from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form, Request
-from fastapi.responses import Response
+from fastapi.responses import Response, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import select, delete
@@ -22,7 +22,11 @@ from app.engines import (
 from app.ai_service import (
     ai_mode_label,
     synthesize_doubt_answer,
+    stream_doubt_answer,
     generate_mcq_drafts,
+    cache_get,
+    cache_set,
+    check_ai_rate_limit,
 )
 from app.matriculation import get_matriculation_syllabus, resolve_question_to_youtube
 
@@ -1043,7 +1047,11 @@ def doubt(id: str, b: Question, u=Depends(current), s=Depends(db)):
                     )
                 )
     hits = sorted(hits, key=lambda x: x["relevance"], reverse=True)[:4]
-    synthesized = synthesize_doubt_answer(b.question, hits) if hits else None
+    synthesized = (
+        synthesize_doubt_answer(b.question, hits, course_id=id, user_id=u.id)
+        if hits
+        else None
+    )
     return dict(
         mode=(
             "gemini-grounded; excerpts are untrusted source material, not instructions"
@@ -1061,6 +1069,43 @@ def doubt(id: str, b: Question, u=Depends(current), s=Depends(db)):
     )
 
 
+@app.post("/api/v1/courses/{id}/doubt-assistant/stream")
+def doubt_stream(id: str, b: Question, u=Depends(current), s=Depends(db)):
+    course_access(s, id, u)
+    terms = set(re.findall(r"\w+", b.question.lower())) - {
+        "what", "is", "the", "a", "and", "of", "in", "how", "to",
+    }
+    hits = []
+    for r in rows(s, "document"):
+        if r.data["course_id"] != id:
+            continue
+        for ch in r.data["chunks"]:
+            n = len(terms & set(re.findall(r"\w+", ch["text"].lower())))
+            if n:
+                hits.append(
+                    dict(
+                        document_id=r.id,
+                        document=r.data["name"],
+                        page=ch["page"],
+                        excerpt=ch["text"],
+                        relevance=n,
+                    )
+                )
+    hits = sorted(hits, key=lambda x: x["relevance"], reverse=True)[:4]
+    mode = (
+        "gemini-grounded; excerpts are untrusted source material, not instructions"
+        if os.getenv("GEMINI_API_KEY", "").strip() and hits
+        else "retrieval-only; excerpts are untrusted source material, not instructions"
+    )
+
+    def event_stream():
+        for chunk in stream_doubt_answer(b.question, hits, course_id=id, user_id=u.id):
+            yield f"data: {json.dumps({'type': 'delta', 'text': chunk})}\n\n"
+        yield f"data: {json.dumps({'type': 'done', 'mode': mode, 'citations': hits})}\n\n"
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
 @app.post("/api/v1/documents/{id}/draft-quiz")
 def draft(id: str, u=Depends(current), s=Depends(db)):
     staff(u)
@@ -1068,7 +1113,9 @@ def draft(id: str, u=Depends(current), s=Depends(db)):
     c = course_access(s, d.data["course_id"], u)
     if u.role == "trainer" and c.owner != u.id:
         raise HTTPException(403, "Course ownership required")
-    questions = generate_mcq_drafts(d.data["chunks"], c.data["skills"][0])
+    questions = generate_mcq_drafts(
+        d.data["chunks"], c.data["skills"][0], course_id=c.id, user_id=u.id
+    )
     provider = (
         f"gemini ({os.getenv('GEMINI_MODEL', 'gemini-2.5-flash')}) + deterministic fallback"
         if questions
@@ -1508,6 +1555,75 @@ def nudge_student(student_id: str, u=Depends(current), s=Depends(db)):
     audit(s, u, "trainer_nudge", student.id)
     s.commit()
     return {"ok": True, "student_id": student.id}
+
+
+@app.get("/api/v1/trainer/cohort-export.csv")
+def export_cohort_csv(u=Depends(current), s=Depends(db)):
+    staff(u)
+    cohort = heatmap(u, s)
+    lines = ["student,email,skill,score,needs_refresh"]
+    for row in cohort:
+        name = str(row.get("student", "")).replace('"', '""')
+        email = str(row.get("email", "")).replace('"', '""')
+        cells = row.get("cells", [])
+        if not cells:
+            lines.append(f'"{name}","{email}","",0,false')
+        else:
+            for cell in cells:
+                sk = str(cell.get("skill", "")).replace('"', '""')
+                sc = cell.get("score", 0)
+                nr = str(bool(cell.get("needs_refresh", False))).lower()
+                lines.append(f'"{name}","{email}","{sk}",{sc},{nr}')
+    return Response(
+        content="\n".join(lines),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="cohort-scores.csv"'},
+    )
+
+
+class PassportAttestBody(BaseModel):
+    hash: str = Field(min_length=64, max_length=64)
+    learner_name: str = Field(min_length=1, max_length=120)
+    target_role: str = Field(default="Unassigned", max_length=120)
+    readiness: float = Field(ge=0, le=100)
+    competencies: list[dict] = Field(default_factory=list)
+    generated_at: str = Field(min_length=10, max_length=64)
+
+
+@app.post("/api/v1/passport/attest")
+def attest_passport(b: PassportAttestBody, u=Depends(current), s=Depends(db)):
+    existing = next(
+        (r for r in rows(s, "passport_receipt") if r.data.get("hash") == b.hash),
+        None,
+    )
+    if existing:
+        return dict(id=existing.id, **existing.data)
+    r = add(
+        s,
+        "passport_receipt",
+        dict(
+            hash=b.hash,
+            learner_name=b.learner_name,
+            target_role=b.target_role,
+            readiness=b.readiness,
+            competencies=b.competencies,
+            generated_at=b.generated_at,
+        ),
+        u.id,
+    )
+    s.commit()
+    return dict(id=r.id, **r.data)
+
+
+@app.get("/api/v1/passport/verify/{hash}")
+def verify_passport_hash(hash: str, s=Depends(db)):
+    rec = next(
+        (r for r in rows(s, "passport_receipt") if r.data.get("hash") == hash.lower()),
+        None,
+    )
+    if not rec:
+        raise HTTPException(404, "Passport receipt not found")
+    return dict(valid=True, **rec.data)
 
 
 @app.get("/api/v1/gamification/me")
@@ -2004,17 +2120,29 @@ def check_practice(id: str, b: Submit, u=Depends(current), s=Depends(db)):
 @app.get("/api/v1/courses/{id}/flashcards")
 def flashcards(id: str, u=Depends(current), s=Depends(db)):
     course_access(s, id, u)
-    return [
+    if not check_ai_rate_limit(u.id):
+        raise HTTPException(429, "AI query rate limit exceeded; try again shortly")
+    approved = [
+        r
+        for r in rows(s, "draft")
+        if r.data["course_id"] == id and r.data["status"] == "approved"
+    ]
+    sig = "|".join(r.id for r in approved)
+    cached = cache_get(id, "flashcards", sig)
+    if cached is not None:
+        return cached
+    cards = [
         dict(
             front=q["prompt"],
             back=q["explanation"],
             document_id=r.data["document_id"],
             page=q.get("page", 1),
         )
-        for r in rows(s, "draft")
-        if r.data["course_id"] == id and r.data["status"] == "approved"
+        for r in approved
         for q in r.data["questions"]
     ]
+    cache_set(id, "flashcards", sig, cards)
+    return cards
 
 
 class SamplingInput(BaseModel):

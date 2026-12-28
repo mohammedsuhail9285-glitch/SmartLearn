@@ -37,4 +37,30 @@ describe("API client and localization", () => {
     await i18n.changeLanguage("en");
     expect(i18n.t("dashboard")).toBe("Overview");
   });
+  it("deduplicates concurrent 401 token refreshes with a single-flight lock", async () => {
+    sessionStorage.setItem("access", "expired-token");
+    sessionStorage.setItem("refresh", "valid-refresh");
+    const refreshSpy = vi
+      .spyOn(axios, "post")
+      .mockResolvedValueOnce({
+        data: { access_token: "fresh-token", refresh_token: "fresh-refresh" },
+      });
+    api.defaults.adapter = async (config) => {
+      if (config.headers.Authorization === "Bearer fresh-token") {
+        return { data: "ok", status: 200, statusText: "OK", headers: {}, config };
+      }
+      throw new axios.AxiosError("Unauthorized", "401", config, undefined, {
+        status: 401,
+        statusText: "Unauthorized",
+        headers: {},
+        config,
+        data: { detail: "expired" },
+      });
+    };
+    const [r1, r2] = await Promise.all([api.get("/one"), api.get("/two")]);
+    expect(r1.data).toBe("ok");
+    expect(r2.data).toBe("ok");
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    refreshSpy.mockRestore();
+  });
 });

@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { ShieldCheck, Printer, X, Copy, Check } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { ShieldCheck, Printer, X, Copy, Check, Link2 } from "lucide-react";
+import { api } from "../api";
 import type { Gap } from "../types";
 
 interface SkillPassportButtonProps {
@@ -37,6 +39,7 @@ export function SkillPassportButton({
   readiness,
   competencies,
 }: SkillPassportButtonProps) {
+  const { t } = useTranslation();
   const [receipt, setReceipt] = useState<AttestationReceipt | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -69,6 +72,27 @@ export function SkillPassportButton({
         generated_at: generatedAt,
       });
       const hash = await computeSha256Hex(canonicalPayload);
+      try {
+        await api.post("/passport/attest", {
+          hash,
+          learner_name: learnerName,
+          target_role: targetRole || "Unassigned",
+          readiness,
+          competencies: competencies.map((c) => {
+            const score = Math.max(0, Math.round(c.current));
+            return {
+              skill: c.skill,
+              score,
+              target: c.target,
+              gap: Math.max(0, Math.round(c.gap)),
+              status: getStatus(score),
+            };
+          }),
+          generated_at: generatedAt,
+        });
+      } catch {
+        // Offline / unauthenticated preview still works with client SHA-256
+      }
       setReceipt({ hash, generatedAt, canonicalJson: canonicalPayload });
       setCopied(false);
       setVerifyStatus("idle");
@@ -128,7 +152,7 @@ export function SkillPassportButton({
         onClick={handleOpenPassport}
       >
         <ShieldCheck size={16} />
-        {busy ? "Generating receipt…" : "Export Skill Passport"}
+        {busy ? t("passport_generating") : t("passport_export_btn")}
       </button>
 
       {receipt && (
@@ -149,7 +173,7 @@ export function SkillPassportButton({
                   className="py-1.5 px-3 text-xs"
                   onClick={() => window.print()}
                 >
-                  <Printer size={14} /> Print / Save PDF
+                  <Printer size={14} /> {t("passport_print_btn")}
                 </button>
                 <button
                   type="button"
@@ -157,7 +181,7 @@ export function SkillPassportButton({
                   aria-label="Close passport preview"
                   onClick={() => setReceipt(null)}
                 >
-                  <X size={14} /> Close
+                  <X size={14} /> {t("passport_close_btn")}
                 </button>
               </div>
             </div>
@@ -257,7 +281,7 @@ export function SkillPassportButton({
                       onClick={handleCopyCanonical}
                     >
                       {copied ? <Check size={12} /> : <Copy size={12} />}
-                      {copied ? "Copied!" : "Copy canonical JSON"}
+                      {copied ? "Copied!" : t("passport_copy_json")}
                     </button>
                   </div>
                 </div>
@@ -267,11 +291,23 @@ export function SkillPassportButton({
                 <p className="m-0 mt-1 font-mono text-[10px] break-all text-slate-500">
                   Full SHA-256: {receipt.hash}
                 </p>
+                <p className="m-0 mt-2 flex items-center gap-1.5 text-[11px] text-indigo-700">
+                  <Link2 size={12} />
+                  Public verify link:{" "}
+                  <a
+                    href={`/verify/${receipt.hash}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline font-mono"
+                  >
+                    /verify/{receipt.hash.slice(0, 16)}…
+                  </a>
+                </p>
               </footer>
 
               <details className="no-print print:hidden mt-4 rounded-xl border border-slate-200 bg-white p-4 text-xs">
                 <summary className="font-semibold text-slate-800 cursor-pointer">
-                  Verify a Receipt (Offline SHA-256 Check)
+                  {t("passport_verify_title")}
                 </summary>
                 <div className="mt-3 grid gap-3">
                   <label className="text-slate-700 font-medium">
@@ -300,7 +336,7 @@ export function SkillPassportButton({
                       className="py-1.5 px-3 text-xs"
                       onClick={handleVerifyReceipt}
                     >
-                      Verify Hash
+                      {t("passport_verify_btn")}
                     </button>
                     {verifyStatus === "match" && (
                       <span className="inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">

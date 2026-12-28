@@ -1,10 +1,15 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Download, Target } from "lucide-react";
 import type { Gap, JobRole, Skill } from "../types";
 
 interface RoleDiffPanelProps {
   roles: JobRole[];
   skills: Skill[];
   gaps?: Gap[];
+  activeTargetId?: string | null;
+  onSelectTargetRole?: (roleId: string) => void;
+  onExportPdf?: () => void;
 }
 
 function calcRoleReadiness(
@@ -20,7 +25,15 @@ function calcRoleReadiness(
   return Math.round((1000 * weighted) / totalWeight) / 10;
 }
 
-export function RoleDiffPanel({ roles, skills, gaps = [] }: RoleDiffPanelProps) {
+export function RoleDiffPanel({
+  roles,
+  skills,
+  gaps = [],
+  activeTargetId,
+  onSelectTargetRole,
+  onExportPdf,
+}: RoleDiffPanelProps) {
+  const { t } = useTranslation();
   const [roleAId, setRoleAId] = useState(() => roles[0]?.id || "");
   const [roleBId, setRoleBId] = useState(() => roles[1]?.id || "");
 
@@ -51,46 +64,87 @@ export function RoleDiffPanel({ roles, skills, gaps = [] }: RoleDiffPanelProps) 
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
           <h3 className="m-0 text-base font-semibold text-slate-900">
-            Side-by-Side Role Diff
+            {t("role_diff_title")}
           </h3>
           <p className="m-0 mt-1 text-xs text-slate-500">
-            Compare your verified scores against two target roles.
+            {t("role_diff_sub")}
           </p>
         </div>
-        <span className="inline-block rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 border border-indigo-200">
-          {closerLabel}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-block rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 border border-indigo-200">
+            {closerLabel}
+          </span>
+          {onExportPdf && (
+            <button
+              type="button"
+              className="secondary py-1 px-2.5 text-xs"
+              onClick={onExportPdf}
+            >
+              <Download size={13} /> {t("role_diff_export_pdf")}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-        <label className="text-xs font-semibold text-slate-700">
-          Role A ({readinessA}% ready)
-          <select
-            value={roleA.id}
-            onChange={(e) => setRoleAId(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
-          >
-            {roles.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.title}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-xs font-semibold text-slate-700">
-          Role B ({readinessB}% ready)
-          <select
-            value={roleB.id}
-            onChange={(e) => setRoleBId(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
-          >
-            {roles.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.title}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="grid gap-1.5">
+          <label className="text-xs font-semibold text-slate-700">
+            Role A ({readinessA}% ready)
+            <select
+              value={roleA.id}
+              onChange={(e) => setRoleAId(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+            >
+              {roles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          {onSelectTargetRole && (
+            <button
+              type="button"
+              className="secondary py-1 px-2.5 text-xs self-start"
+              disabled={activeTargetId === roleA.id}
+              onClick={() => onSelectTargetRole(roleA.id)}
+            >
+              <Target size={13} />
+              {activeTargetId === roleA.id
+                ? t("role_diff_active_target")
+                : t("role_diff_set_target")}
+            </button>
+          )}
+        </div>
+        <div className="grid gap-1.5">
+          <label className="text-xs font-semibold text-slate-700">
+            Role B ({readinessB}% ready)
+            <select
+              value={roleB.id}
+              onChange={(e) => setRoleBId(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900"
+            >
+              {roles.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          {onSelectTargetRole && (
+            <button
+              type="button"
+              className="secondary py-1 px-2.5 text-xs self-start"
+              disabled={activeTargetId === roleB.id}
+              onClick={() => onSelectTargetRole(roleB.id)}
+            >
+              <Target size={13} />
+              {activeTargetId === roleB.id
+                ? t("role_diff_active_target")
+                : t("role_diff_set_target")}
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="overflow-x-auto">

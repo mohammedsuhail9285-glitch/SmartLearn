@@ -1,4 +1,5 @@
 import React from "react";
+import { useTranslation } from "react-i18next";
 
 export interface SkillUnlockNode {
   skill: string;
@@ -20,6 +21,7 @@ export function SkillUnlockMap({
   readiness,
   onOpenModule,
 }: SkillUnlockMapProps) {
+  const { t } = useTranslation();
   if (!competencies.length) return null;
 
   const verifiedCount = competencies.filter((c) => c.current >= 70).length;
@@ -36,7 +38,7 @@ export function SkillUnlockMap({
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
           <h3 className="m-0 text-base font-semibold text-slate-900">
-            Skill Unlock Map{targetRole ? ` · ${targetRole}` : ""}
+            {t("unlock_map_title")}{targetRole ? ` · ${targetRole}` : ""}
           </h3>
           <p className="m-0 mt-1 text-xs text-slate-500">
             <strong>{verifiedCount}/{competencies.length}</strong> competencies verified ·{" "}
@@ -46,15 +48,15 @@ export function SkillUnlockMap({
         <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" aria-hidden="true" />
-            Verified (≥70%)
+            {t("unlock_verified_legend")}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-blue-500" aria-hidden="true" />
-            In Progress (1–69%)
+            {t("unlock_progress_legend")}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-slate-400" aria-hidden="true" />
-            Locked (No Evidence)
+            {t("unlock_locked_legend")}
           </span>
         </div>
       </div>
@@ -124,10 +126,10 @@ export function SkillUnlockMap({
                     className={`inline-block self-start rounded-full px-2 py-0.5 text-[11px] font-semibold ${statusBadge}`}
                   >
                     {isVerified
-                      ? statusLabel
+                      ? t("unlock_unlocked")
                       : isInProgress
                         ? statusLabel
-                        : "Locked (No Evidence)"}
+                        : t("unlock_locked_badge")}
                   </span>
                   {!isVerified && !isInProgress && (
                     <span className="text-[11px] text-slate-500">
@@ -140,7 +142,7 @@ export function SkillUnlockMap({
                       className="secondary text-xs py-1 px-2.5 self-start"
                       onClick={() => onOpenModule(item.courseId!)}
                     >
-                      Open gap module
+                      {t("unlock_open_module")}
                     </button>
                   )}
                 </div>

@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { api } from "../../api";
 import { Empty } from "../../components/ui/Empty";
 import type { Act } from "../../hooks";
 export function SamplingLab({ act }: { act: Act }) {
+  const { t } = useTranslation();
   const [result, setResult] = useState<{
     population_mean: number;
     observed_mean: number;
@@ -13,12 +15,9 @@ export function SamplingLab({ act }: { act: Act }) {
   return (
     <>
       <div className="page-heading">
-        <span className="eyebrow">EXPLORE STATISTICS BY DOING</span>
-        <h1>Sampling uncertainty, made tangible.</h1>
-        <p>
-          Run a reproducible simulation on a synthetic population. No arbitrary
-          code execution.
-        </p>
+        <span className="eyebrow">{t("lab_eyebrow")}</span>
+        <h1>{t("lab_title")}</h1>
+        <p>{t("lab_sub")}</p>
       </div>
       <div className="two-col">
         <form
@@ -39,7 +38,7 @@ export function SamplingLab({ act }: { act: Act }) {
           }}
         >
           <label>
-            Sample size
+            {t("lab_sample_size")}
             <input
               type="number"
               name="sample_size"
@@ -50,7 +49,7 @@ export function SamplingLab({ act }: { act: Act }) {
             />
           </label>
           <label>
-            Simulation trials
+            {t("lab_trials")}
             <input
               type="number"
               name="trials"
@@ -60,10 +59,10 @@ export function SamplingLab({ act }: { act: Act }) {
               required
             />
           </label>
-          <button>Run sampling experiment</button>
+          <button>{t("lab_run_btn")}</button>
         </form>
         <section className="card">
-          <h3>Experiment results</h3>
+          <h3>{t("lab_results_title")}</h3>
           {result ? (
             <>
               <p>Population mean: {result.population_mean}</p>
@@ -75,7 +74,7 @@ export function SamplingLab({ act }: { act: Act }) {
               <small>{result.notice}</small>
             </>
           ) : (
-            <Empty text="Choose a sample size to see sampling variability." />
+            <Empty text={t("lab_empty")} />
           )}
         </section>
       </div>

@@ -1,6 +1,58 @@
+from collections import defaultdict, deque
+import hashlib
 import json
 import os
+import time
 import httpx
+
+CACHE_TTL_SECONDS = 300.0
+MAX_CACHE_ENTRIES = 256
+AI_RATE_LIMIT = 30
+AI_RATE_WINDOW = 60.0
+
+_AI_CACHE: dict[tuple[str, str, str], tuple[float, object]] = {}
+_AI_USER_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+
+
+def reset_ai_state() -> None:
+    _AI_CACHE.clear()
+    _AI_USER_BUCKETS.clear()
+
+
+def check_ai_rate_limit(
+    user_id: str,
+    limit: int = AI_RATE_LIMIT,
+    window: float = AI_RATE_WINDOW,
+) -> bool:
+    """Return True if user is within rate limit, False if throttled."""
+    if not user_id:
+        return True
+    now = time.monotonic()
+    bucket = _AI_USER_BUCKETS[user_id]
+    while bucket and now - bucket[0] > window:
+        bucket.popleft()
+    if len(bucket) >= limit:
+        return False
+    bucket.append(now)
+    return True
+
+
+def cache_get(course_id: str, kind: str, key: str):
+    entry = _AI_CACHE.get((course_id, kind, key))
+    if not entry:
+        return None
+    ts, value = entry
+    if time.monotonic() - ts > CACHE_TTL_SECONDS:
+        _AI_CACHE.pop((course_id, kind, key), None)
+        return None
+    return value
+
+
+def cache_set(course_id: str, kind: str, key: str, value: object) -> None:
+    if len(_AI_CACHE) >= MAX_CACHE_ENTRIES:
+        oldest_key = min(_AI_CACHE, key=lambda k: _AI_CACHE[k][0])
+        _AI_CACHE.pop(oldest_key, None)
+    _AI_CACHE[(course_id, kind, key)] = (time.monotonic(), value)
 
 
 def _gemini_config() -> tuple[str, str]:
@@ -43,10 +95,26 @@ def _call_gemini(prompt: str, json_mode: bool = False) -> str | None:
         return None
 
 
-def synthesize_doubt_answer(question: str, citations: list[dict]) -> str | None:
-    """Synthesize a concise (<150 words) cited answer from retrieved chunks."""
+def synthesize_doubt_answer(
+    question: str,
+    citations: list[dict],
+    course_id: str = "",
+    user_id: str = "",
+) -> str | None:
+    """Synthesize a concise (<150 words) cited answer from retrieved chunks, with caching."""
     if not citations:
         return None
+    norm_q = " ".join(question.lower().split())
+    cit_sig = hashlib.sha256(
+        "|".join(f"{c['document_id']}:{c['page']}" for c in citations).encode()
+    ).hexdigest()[:12]
+    cache_key = f"{norm_q}:{cit_sig}"
+    cached = cache_get(course_id, "doubt", cache_key)
+    if isinstance(cached, str):
+        return cached
+    if user_id and not check_ai_rate_limit(user_id):
+        return None
+
     context = "\n".join(
         f"[p.{c['page']} | {c['document']}]: {c['excerpt']}" for c in citations
     )
@@ -62,12 +130,39 @@ def synthesize_doubt_answer(question: str, citations: list[dict]) -> str | None:
     words = text.split()
     if len(words) > 150:
         text = " ".join(words[:148]) + "…"
+    cache_set(course_id, "doubt", cache_key, text)
     return text
 
 
-def generate_mcq_drafts(chunks: list[dict], skill: str) -> list[dict] | None:
+def stream_doubt_answer(
+    question: str,
+    citations: list[dict],
+    course_id: str = "",
+    user_id: str = "",
+):
+    """Yield SSE-ready text chunks for the doubt assistant, with deterministic fallback."""
+    if not citations:
+        yield "Insufficient context in your authorized course materials."
+        return
+    synthesized = synthesize_doubt_answer(
+        question, citations, course_id=course_id, user_id=user_id
+    )
+    full_text = synthesized or "Relevant source excerpts below."
+    words = full_text.split(" ")
+    for i, word in enumerate(words):
+        yield (word + (" " if i < len(words) - 1 else ""))
+
+
+def generate_mcq_drafts(
+    chunks: list[dict],
+    skill: str,
+    course_id: str = "",
+    user_id: str = "",
+) -> list[dict] | None:
     """Generate 5 structured 4-option MCQs in JSON mode from document chunks."""
     if not chunks:
+        return None
+    if user_id and not check_ai_rate_limit(user_id):
         return None
     context = "\n".join(
         f"[Page {ch.get('page', 1)}]: {ch.get('text', '')}" for ch in chunks[:8]
