@@ -6,6 +6,9 @@ import { Stat } from "./components/ui/Stat";
 import { SkillUnlockMap } from "./components/SkillUnlockMap";
 import { SkillPassportButton } from "./components/SkillPassportButton";
 import { RoleDiffPanel } from "./components/RoleDiffPanel";
+import { DashboardPage } from "./pages/DashboardPage";
+import { Interventions } from "./pages/TrainerPage";
+import { VerifyPassport } from "./pages/VerifyPassport";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -177,7 +180,7 @@ function App() {
   if (page.startsWith("public/"))
     return <PublicPortfolio slug={page.split("/")[1]} />;
   if (page.startsWith("verify/"))
-    return <VerifyPassport hash={page.split("/")[1]} />;
+    return <VerifyPassport hash={page.split("/")[1]} logo={<Logo />} />;
   if (!u)
     return (
       <div className="auth">
@@ -811,170 +814,27 @@ function Workspace({
   );
   if (page === "dashboard")
     return (
-      <>
-        {heading(
-          t("overview_eyebrow"),
-          `${t("overview_greeting")}, ${u.name.split(" ")[0]}.`,
-          t("overview_sub"),
+      <DashboardPage
+        u={u}
+        tw={tw}
+        en={en}
+        cs={cs}
+        recs={recs.data || []}
+        target={target}
+        roleSelect={roleSelect}
+        radarView={<RadarView twin={tw} />}
+        courseCard={(c, i) => (
+          <CourseCard
+            key={c.id}
+            course={c}
+            index={i}
+            onClick={() => {
+              setSelected(c);
+              nav("/courses");
+            }}
+          />
         )}
-        <div className="hero">
-          <div>
-            <span className="tag">YOUR NEXT CHAPTER</span>
-            <h2>
-              Small steps.
-              <br />
-              Meaningful possibilities.
-            </h2>
-            <p>
-              Your skills tell a story. Let’s build the evidence
-              <br />
-              for the role you want to grow into.
-            </p>
-            <button onClick={() => nav("/assessments")}>
-              {t("discover_skills")} <ArrowRight size={17} />
-            </button>
-            <small>
-              <Shield size={13} /> Evidence-based. Always explainable.
-            </small>
-          </div>
-          <div className="hero-art">
-            <div className="art-ring r1" />
-            <div className="art-ring r2" />
-            <div className="art-center">
-              <Hexagon size={64} />
-              <span>YOUR POTENTIAL</span>
-            </div>
-            <span className="art-pill p1">
-              <Check size={15} /> Verified skills
-            </span>
-            <span className="art-pill p2">
-              <Target size={15} /> Clear direction
-            </span>
-            <span className="art-pill p3">
-              <Sparkles size={15} /> Personal growth
-            </span>
-          </div>
-        </div>
-        <div className="dashboard-ai-grid">
-          <article className="card dashboard-ai-card">
-            <span className="badge">AI FUTURE SCOPE</span>
-            <h3>Predict your future career scope</h3>
-            <p>
-              Explore role pathways and learning steps from your resume and
-              student details.
-            </p>
-            <button type="button" onClick={() => nav("/outlook")}>
-              Open Future Scope Predictor <ArrowRight size={15} />
-            </button>
-          </article>
-          <article className="card dashboard-ai-card">
-            <span className="badge">MATRICULATION HUB</span>
-            <h3>Textbook Questions → YouTube Videos</h3>
-            <p>
-              For Class 10, 11 &amp; 12 matriculation students: click any textbook
-              question to jump straight to its YouTube video explanation.
-            </p>
-            <button type="button" onClick={() => nav("/matriculation")}>
-              Open Matriculation Hub <PlayCircle size={15} />
-            </button>
-          </article>
-        </div>
-        <div className="stats">
-          <Stat
-            label="Role readiness"
-            value={`${tw.readiness}%`}
-            note={target?.title || "Choose your target role"}
-            icon={<Target />}
-          />
-          <Stat
-            label="Verified competencies"
-            value={tw.skills.length}
-            note="Backed by assessment evidence"
-            icon={<Hexagon />}
-          />
-          <Stat
-            label="Learning in progress"
-            value={en.length}
-            note="Your enrolled courses"
-            icon={<BookOpen />}
-          />
-          <Stat
-            label="Evidence collected"
-            value={tw.evidence.length}
-            note="Your demonstrated capability"
-            icon={<ClipboardCheck />}
-          />
-        </div>
-        <div className="two-col">
-          <section className="card">
-            <div className="card-head">
-              <div>
-                <h3>Your competency snapshot</h3>
-                <p>Where you are. Where you’re headed.</p>
-              </div>
-              <Link to="/twin">
-                View Skill Twin <ArrowUpRight size={14} />
-              </Link>
-            </div>
-            <RadarView twin={tw} />
-            <div className="chart-legend">
-              <span>● Verified competency</span>
-              <span>○ Role requirement</span>
-            </div>
-          </section>
-          <section className="card">
-            <div className="card-head">
-              <div>
-                <h3>A role worth growing into</h3>
-                <p>Give your learning a destination.</p>
-              </div>
-              <Target size={21} />
-            </div>
-            <div className="role-choice">
-              <span className="eyebrow">MY TARGET ROLE</span>
-              <h2>{target?.title || "Your future role"}</h2>
-              {roleSelect}
-              <div className="progress">
-                <i style={{ width: `${tw.readiness}%` }} />
-              </div>
-              <div className="between">
-                <b>{tw.readiness}% ready</b>
-                <small>Verified evidence only</small>
-              </div>
-            </div>
-            <div className="insight">
-              <Sparkles size={19} />
-              <p>
-                {tw.gaps[0]?.gap
-                  ? `Focus on ${tw.gaps[0].skill} next. A little targeted practice can make a real difference.`
-                  : "Start with a baseline assessment to make your learning personal."}
-              </p>
-            </div>
-          </section>
-        </div>
-        <div className="section-title">
-          <div>
-            <h2>{t("recs_title")}</h2>
-            <p>{t("recs_sub")}</p>
-          </div>
-          <Link to="/courses">
-            {t("explore_courses_link")} <ArrowRight size={15} />
-          </Link>
-        </div>
-        <div className="course-grid">
-          {(recs.data?.length ? recs.data : cs).slice(0, 3).map((c, i) => (
-            <CourseCard
-              key={c.id}
-              course={c}
-              index={i}
-              onClick={() => {
-                setSelected(c);
-                nav("/courses");
-              }}
-            />
-          ))}
-        </div>
-      </>
+      />
     );
   if (page === "twin")
     return (
@@ -2943,72 +2803,6 @@ function Notifications({ act }: { act: Act }) {
     </>
   );
 }
-function VerifyPassport({ hash }: { hash: string }) {
-  const q = useQuery({
-    queryKey: ["verify-passport", hash],
-    queryFn: async () => (await api.get(`/passport/verify/${hash}`)).data,
-  });
-  return (
-    <div className="public-page" style={{ margin: "32px auto" }}>
-      <header className="public-top">
-        <Logo />
-        <Link to="/welcome">
-          Back to platform <ArrowRight size={14} />
-        </Link>
-      </header>
-      <section className="card">
-        <span className="eyebrow">PUBLIC SKILL PASSPORT VERIFICATION</span>
-        {q.isLoading ? (
-          <p>Verifying SHA-256 passport receipt…</p>
-        ) : q.isError || !q.data ? (
-          <p role="alert" className="error">
-            Passport receipt not found or invalid hash.
-          </p>
-        ) : (
-          <>
-            <div className="between" style={{ marginTop: 8 }}>
-              <div>
-                <h1 style={{ margin: 0 }}>{q.data.learner_name}</h1>
-                <p style={{ margin: "4px 0 0" }}>
-                  Target role: <strong>{q.data.target_role}</strong> ·{" "}
-                  <strong>{q.data.readiness}%</strong> readiness
-                </p>
-              </div>
-              <span className="badge">Verified SHA-256 Receipt</span>
-            </div>
-            <p className="font-mono" style={{ fontSize: 11, marginTop: 12, wordBreak: "break-all" }}>
-              SHA-256: {q.data.hash} · Issued {new Date(q.data.generated_at).toLocaleString()}
-            </p>
-            <table style={{ marginTop: 14 }}>
-              <thead>
-                <tr>
-                  <th>Competency</th>
-                  <th>Score</th>
-                  <th>Target</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(q.data.competencies || []).map(
-                  (c: { skill: string; score: number; target: number; status: string }) => (
-                    <tr key={c.skill}>
-                      <td>{c.skill}</td>
-                      <td>{c.score}%</td>
-                      <td>{c.target}%</td>
-                      <td>
-                        <span className="badge">{c.status}</span>
-                      </td>
-                    </tr>
-                  ),
-                )}
-              </tbody>
-            </table>
-          </>
-        )}
-      </section>
-    </div>
-  );
-}
 function PublicPortfolio({ slug }: { slug: string }) {
   const p = useData<{
     name: string;
@@ -4062,46 +3856,6 @@ function Enquiries() {
         ))
       ) : (
         <Empty text="No contact enquiries." />
-      )}
-    </section>
-  );
-}
-function Interventions({ act }: { act: Act }) {
-  const q = useData<
-    { student_id: string; student: string; reason: string; action: string }[]
-  >("interventions", "/trainer/interventions");
-  const [nudged, setNudged] = useState<Record<string, boolean>>({});
-  return (
-    <section className="card">
-      <h3>Early support signals</h3>
-      <p>
-        Rule-based signals, not psychological judgments or predictive claims.
-      </p>
-      {q.data?.length ? (
-        q.data.map((x, i) => (
-          <div className="lesson between" key={x.student_id || i}>
-            <div>
-              <b>{x.student}</b>
-              <p>{x.reason}</p>
-              <p>{x.action}</p>
-            </div>
-            <button
-              type="button"
-              className="secondary"
-              disabled={!!nudged[x.student_id]}
-              onClick={() =>
-                act(async () => {
-                  await api.post(`/trainer/interventions/${x.student_id}/nudge`);
-                  setNudged((prev) => ({ ...prev, [x.student_id]: true }));
-                })
-              }
-            >
-              {nudged[x.student_id] ? "Nudge sent" : "Send Review Nudge"}
-            </button>
-          </div>
-        ))
-      ) : (
-        <Empty text="No repeated-failure support signals in your authorized cohort." />
       )}
     </section>
   );

@@ -1,0 +1,9 @@
+/* Shared UI component overrides & simulator / passport refinements */
+.sim-delta-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--mint);
+  color: var(--green-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
