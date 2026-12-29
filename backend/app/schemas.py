@@ -1,26 +1,65 @@
-from pydantic import BaseModel, Field
+from typing import Annotated
+from pydantic import BaseModel, ConfigDict, Field
+
+EmailField = Annotated[
+    str,
+    Field(
+        min_length=5,
+        max_length=254,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+    ),
+]
+
+
+class UserPublic(BaseModel):
+    id: str
+    name: str
+    email: str
+    role: str
+    profile: dict = Field(default_factory=dict)
+    target: str | None = None
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    user: UserPublic
+
+
+class HealthResponse(BaseModel):
+    status: str
+    demo: bool
+    official_compliance: str
+    integration_mode: str
+    ai_mode: str
+    db: str = "ok"
 
 
 class Login(BaseModel):
-    email: str = Field(min_length=3, max_length=254)
+    model_config = ConfigDict(extra="forbid")
+    email: EmailField
     password: str = Field(min_length=1, max_length=200)
 
 
 class Register(Login):
+    model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=2, max_length=120)
 
 
 class RefreshBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     refresh_token: str = Field(min_length=10, max_length=500)
 
 
 class ClerkAuthBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     token: str = Field(min_length=20, max_length=8192)
     email: str = Field(default="", max_length=254)
     name: str = Field(default="", max_length=120)
 
 
 class Target(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     role_id: str = Field(min_length=1, max_length=36)
 
 
@@ -40,14 +79,17 @@ class Grade(BaseModel):
 
 
 class Question(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     question: str = Field(min_length=3, max_length=1000)
 
 
 class Simulation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     course_ids: list[str] = Field(max_length=50)
 
 
 class Profile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     designation: str = Field(default="", max_length=120)
     department: str = Field(default="", max_length=120)
     experience: int = Field(default=0, ge=0, le=60)
@@ -55,6 +97,7 @@ class Profile(BaseModel):
 
 
 class QuestionResolveBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     question_text: str = Field(min_length=3, max_length=2000)
     class_level: str = Field(default="", max_length=32)
     subject: str = Field(default="", max_length=64)
@@ -95,6 +138,7 @@ class RoleUpdate(BaseModel):
 
 
 class PassportAttestBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     hash: str = Field(min_length=64, max_length=64)
     learner_name: str = Field(min_length=1, max_length=120)
     target_role: str = Field(default="Unassigned", max_length=120)
@@ -104,6 +148,7 @@ class PassportAttestBody(BaseModel):
 
 
 class ResetPassword(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     token: str = Field(min_length=20, max_length=200)
     password: str = Field(min_length=10, max_length=200)
 
@@ -128,12 +173,14 @@ class AssessmentInput(BaseModel):
 
 
 class ContactInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=2, max_length=120)
-    email: str = Field(min_length=5, max_length=254)
+    email: EmailField
     message: str = Field(min_length=10, max_length=3000)
 
 
 class SimulationComparison(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     ids: list[str] = Field(min_length=2, max_length=5)
 
 

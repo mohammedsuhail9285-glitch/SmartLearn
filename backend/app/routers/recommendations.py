@@ -1,7 +1,7 @@
 import io, re
 from pathlib import Path
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from app.deps import add, current, db, get, requirements, rows, scores, view
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from app.deps import add, current, db, get, limiter, requirements, rows, scores, view
 from app.engines import gaps, order_learning_path, predict_future_scope, readiness
 from app.matriculation import get_matriculation_syllabus, resolve_question_to_youtube
 from app.schemas import QuestionResolveBody, Simulation, SimulationComparison
@@ -293,10 +293,24 @@ def matriculation_syllabus(
 
 
 @router.post("/matriculation/resolve-question")
-def matriculation_resolve_question(b: QuestionResolveBody, u=Depends(current)):
-    """Resolve extracted textbook question text into a direct YouTube lesson URL."""
-    return resolve_question_to_youtube(
+@limiter.limit("30/minute")
+def matriculation_resolve_question(
+    request: Request, b: QuestionResolveBody, u=Depends(current), s=Depends(db)
+):
+    """Resolve extracted textbook question text into a direct YouTube lesson URL, cached in DB."""
+    norm_q = " ".join(b.question_text.lower().split())
+    cache_key = f"{b.class_level.strip().lower()}|{b.subject.strip().lower()}|{norm_q}"
+    cached = next(
+        (r for r in rows(s, "youtube_cache") if r.data.get("cache_key") == cache_key),
+        None,
+    )
+    if cached:
+        return cached.data["result"]
+    result = resolve_question_to_youtube(
         question_text=b.question_text,
         class_level=b.class_level,
         subject=b.subject,
     )
+    add(s, "youtube_cache", dict(cache_key=cache_key, result=result))
+    s.commit()
+    return result

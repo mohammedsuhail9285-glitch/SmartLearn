@@ -27,7 +27,15 @@ describe("API client and localization", () => {
     expect((await api.get("/health")).data).toBe(null);
   });
   it("renders backend validation errors safely as text", () => {
-    expect(message(new Error("network"))).toContain("network");
+    expect(message(new Error("network"))).toBe("network");
+    expect(
+      message(
+        new axios.AxiosError("timeout of 55000ms exceeded", "ECONNABORTED"),
+      ),
+    ).toContain("timed out");
+    expect(
+      message(new axios.AxiosError("Network Error", "ERR_NETWORK")),
+    ).toContain("Unable to reach the server");
   });
   it("supports Tamil, Hindi, and English navigation", async () => {
     await i18n.changeLanguage("ta");

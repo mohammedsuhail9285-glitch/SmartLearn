@@ -1,4 +1,16 @@
-# STATSKILL AI
+# STATSKILL AI (SmartLearn)
+
+- **Live Frontend (Vercel):** https://smart-learn-sigma-eight.vercel.app
+- **Live Backend API (Render):** https://smartlearn-zlji.onrender.com
+
+> **Render Free-Tier Cold-Start Note:** The backend sleeps after inactivity on Render's free tier and takes **~50 seconds** to wake up on the first request. The login screen automatically sends a background `/api/v1/health` ping on mount to wake the API.
+
+## Architecture Overview
+
+- **Frontend (`frontend/`):** React 19 + TypeScript + Vite + Tailwind CSS, deployed on Vercel (`vercel.json` SPA rewrites) communicating via `VITE_API_URL` and Bearer JWT tokens (`sessionStorage`).
+- **Backend (`backend/`):** FastAPI + SQLAlchemy (`pool_pre_ping=True`) + Alembic migrations + Neon PostgreSQL, deployed on Render with `slowapi` rate limiting, Argon2 password hashing, and rotating refresh tokens.
+- **AI & Learning Features:** Gemini-grounded Doubt Assistant (SSE streaming) & MCQ Drafting with deterministic offline fallbacks; Future Scope Career Predictor; Skill Twin, Skill Unlock Map, Side-by-Side Role Diff, and SHA-256 Verified Skill Passports (`/verify/:hash` with QR code); Matriculation Syllabus (Classes 9–12) with Photo OCR -> YouTube lessons cached in PostgreSQL.
+- **Clerk Google Sign-In Note:** Clerk production keys (`pk_live_...`) require a custom domain (not `*.vercel.app`), so Clerk development keys are expected while the frontend is hosted on `*.vercel.app`.
 
 **Working, tested local-development application. Not a completed implementation of every item in the master specification, and not production certified.**
 

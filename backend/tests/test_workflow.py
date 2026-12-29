@@ -851,3 +851,10 @@ def test_phase1_phase2_features(c):
     )
     assert stream_res.status_code == 200
     assert '"type": "done"' in stream_res.text
+
+    assert c.get("/api/v1/health").json()["db"] == "ok"
+    bad_reg = c.post(
+        "/api/v1/auth/register",
+        json={"name": "Bad Email", "email": "not-an-email", "password": "long-enough-password"},
+    )
+    assert bad_reg.status_code == 422

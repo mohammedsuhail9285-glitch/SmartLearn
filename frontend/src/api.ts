@@ -1,9 +1,9 @@
 import axios from "axios";
 
 const API_ORIGIN = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
-const API_BASE = `${API_ORIGIN}/api/v1`;
+export const API_BASE = `${API_ORIGIN}/api/v1`;
 
-export const api = axios.create({ baseURL: API_BASE });
+export const api = axios.create({ baseURL: API_BASE, timeout: 55000 });
 
 api.interceptors.request.use((c) => {
   const token = sessionStorage.getItem("access");
@@ -66,10 +66,30 @@ export async function download(path: string, name: string) {
   URL.revokeObjectURL(url);
 }
 
-export function message(e: unknown) {
+export function message(e: unknown): string {
   if (axios.isAxiosError(e)) {
-    const d = e.response?.data?.detail;
-    return typeof d === "string" ? d : JSON.stringify(d || e.message);
+    if (e.code === "ECONNABORTED" || e.message.toLowerCase().includes("timeout")) {
+      return "Request timed out — the server may be waking up. Please try again in a few seconds.";
+    }
+    if (!e.response) {
+      return "Unable to reach the server. Check your internet connection or wait a moment if the server is waking up.";
+    }
+    if (e.response.status >= 500) {
+      const detail = e.response.data?.detail;
+      return typeof detail === "string" && detail.trim()
+        ? detail
+        : "Server error occurred. Please try again shortly.";
+    }
+    const d = e.response.data?.detail;
+    if (typeof d === "string") return d;
+    if (Array.isArray(d)) {
+      const msgs = d
+        .map((item) => (typeof item?.msg === "string" ? item.msg : ""))
+        .filter(Boolean);
+      if (msgs.length) return msgs.join("; ");
+    }
+    return e.message || "Request failed.";
   }
+  if (e instanceof Error) return e.message;
   return String(e);
 }

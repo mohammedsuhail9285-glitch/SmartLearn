@@ -1,44 +1,53 @@
 import hashlib, json, os, secrets, time
 import jwt
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import select, text
 from app.ai_service import ai_mode_label
 from app.db import Refresh, User
-from app.deps import DEMO, ENV, add, audit, current, db, ph, public, rows, tokens
+from app.deps import DEMO, ENV, add, audit, current, db, limiter, ph, public, rows, tokens
 from app.schemas import (
+    AuthResponse,
     ClerkAuthBody,
+    HealthResponse,
     Login,
     Profile,
     RefreshBody,
     Register,
     ResetPassword,
+    UserPublic,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["auth"])
 
 
-@router.get("/health")
-def health():
+@router.get("/health", response_model=HealthResponse)
+def health(s=Depends(db)):
+    db_status = "ok"
+    try:
+        s.execute(text("SELECT 1"))
+    except Exception:
+        db_status = "unavailable"
     return dict(
-        status="ok",
+        status="ok" if db_status == "ok" else "degraded",
         demo=DEMO,
         official_compliance="UNVERIFIED",
         integration_mode=os.getenv("IGOT_MODE", "demo"),
         ai_mode=ai_mode_label(),
+        db=db_status,
     )
 
 
-@router.post("/auth/register")
-def register(b: Register, s=Depends(db)):
-    if "@" not in b.email:
-        raise HTTPException(422, "Valid email required")
+@router.post("/auth/register", response_model=AuthResponse)
+@limiter.limit("30/minute")
+def register(request: Request, b: Register, s=Depends(db)):
+    email = str(b.email).strip().lower()
     if len(b.password) < 10:
         raise HTTPException(422, "Password must contain at least 10 characters")
-    if s.scalar(select(User).where(User.email == b.email.lower())):
+    if s.scalar(select(User).where(User.email == email)):
         raise HTTPException(409, "Email already registered")
     u = User(
-        email=b.email.lower(),
-        name=b.name,
+        email=email,
+        name=b.name.strip(),
         password=ph.hash(b.password),
         role="student",
         profile={},
@@ -49,9 +58,13 @@ def register(b: Register, s=Depends(db)):
     return tokens(s, u)
 
 
-@router.post("/auth/login")
-def login(b: Login, s=Depends(db)):
-    u = s.scalar(select(User).where(User.email == b.email.lower()))
+@router.post("/auth/login", response_model=AuthResponse)
+@limiter.limit("30/minute")
+def login(request: Request, b: Login, s=Depends(db)):
+    email = str(b.email).strip().lower()
+    u = s.scalar(select(User).where(User.email == email))
+    if not u:
+        raise HTTPException(401, "Invalid credentials")
     try:
         ph.verify(u.password, b.password)
     except Exception:
@@ -59,7 +72,7 @@ def login(b: Login, s=Depends(db)):
     return tokens(s, u)
 
 
-@router.post("/auth/refresh")
+@router.post("/auth/refresh", response_model=AuthResponse)
 def refresh(b: RefreshBody, s=Depends(db)):
     r = s.scalar(
         select(Refresh)
@@ -87,7 +100,7 @@ def logout(b: RefreshBody, s=Depends(db)):
     return {"ok": True}
 
 
-@router.post("/auth/clerk")
+@router.post("/auth/clerk", response_model=AuthResponse)
 def clerk_login(b: ClerkAuthBody, s=Depends(db)):
     jwks_url = os.getenv("CLERK_JWKS_URL", "").strip()
     if not jwks_url:
@@ -147,7 +160,7 @@ def clerk_login(b: ClerkAuthBody, s=Depends(db)):
     return tokens(s, u)
 
 
-@router.post("/auth/demo")
+@router.post("/auth/demo", response_model=AuthResponse)
 def demo(b: dict, s=Depends(db)):
     if not DEMO:
         raise HTTPException(404, "Not available")
@@ -161,12 +174,12 @@ def demo(b: dict, s=Depends(db)):
     return tokens(s, u)
 
 
-@router.get("/auth/me")
+@router.get("/auth/me", response_model=UserPublic)
 def me(u=Depends(current)):
     return public(u)
 
 
-@router.put("/auth/me")
+@router.put("/auth/me", response_model=UserPublic)
 def update_me(b: Profile, u=Depends(current), s=Depends(db)):
     u = s.get(User, u.id)
     u.profile = b.model_dump()
@@ -175,10 +188,13 @@ def update_me(b: Profile, u=Depends(current), s=Depends(db)):
 
 
 @router.post("/auth/recovery")
-def recovery(b: dict, s=Depends(db)):
+@limiter.limit("30/minute")
+def recovery(request: Request, b: dict, s=Depends(db)):
     if ENV == "production":
         raise HTTPException(503, "Email recovery provider not configured")
-    u = s.scalar(select(User).where(User.email == str(b.get("email", "")).lower()))
+    u = s.scalar(
+        select(User).where(User.email == str(b.get("email", "")).strip().lower())
+    )
     if not u:
         return dict(ok=True)
     raw = secrets.token_urlsafe(24)

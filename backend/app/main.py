@@ -1,12 +1,15 @@
-import math, os, random, statistics, time
+import math, os, random, statistics, time, traceback
 from datetime import date, timedelta
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 from sqlalchemy import select
 from app.db import Evidence, Refresh, User
 from app.deps import (
     DEMO,
+    ENV,
     add,
     admin,
     audit,
@@ -14,6 +17,7 @@ from app.deps import (
     db,
     get,
     heatmap_data,
+    limiter,
     limits,
     ph,
     public,
@@ -28,15 +32,15 @@ from app.engines import gaps
 from app.routers import assessments, auth, courses, recommendations, skill_twin
 from app.schemas import ContactInput, DraftEdit, Question, RoleUpdate, SamplingInput
 
-app = FastAPI(title="STATSKILL AI", version="0.1.0")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=os.getenv(
-        "CORS_ORIGINS", "http://localhost:5173,http://localhost:8080"
-    ).split(","),
-    allow_methods=["*"],
-    allow_headers=["*"],
+app = FastAPI(
+    title="STATSKILL AI",
+    version="0.1.0",
+    docs_url=None if ENV == "production" else "/docs",
+    redoc_url=None if ENV == "production" else "/redoc",
+    openapi_url=None if ENV == "production" else "/openapi.json",
 )
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 
 @app.middleware("http")
@@ -52,16 +56,36 @@ async def rate_limit(request: Request, call_next):
             "/career-outlook/me",
         )
     ):
-        q = limits[request.client.host]
+        host = request.client.host if request.client else "127.0.0.1"
+        q = limits[host]
         t = time.time()
         while q and q[0] < t - 60:
             q.popleft()
         if len(q) >= 30:
             return Response("Too many requests", 429)
         q.append(t)
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception:
+        traceback.print_exc()
+        response = JSONResponse(
+            status_code=500,
+            content={"detail": "Internal server error"},
+        )
     response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["X-Frame-Options"] = "DENY"
     return response
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.getenv(
+        "CORS_ORIGINS", "http://localhost:5173,http://localhost:8080"
+    ).split(","),
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 app.include_router(auth.router)

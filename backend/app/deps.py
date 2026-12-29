@@ -4,6 +4,7 @@ from pathlib import Path
 import jwt
 from argon2 import PasswordHasher
 from fastapi import Depends, HTTPException, Request
+from slowapi import Limiter
 from sqlalchemy import select
 from dotenv import load_dotenv
 from app.db import Session, User, Record, Evidence, Refresh, now, uid
@@ -29,8 +30,16 @@ DEMO = ENV != "production" and os.getenv("DEMO_MODE", "true").lower() == "true"
 UPLOAD = Path(os.getenv("UPLOAD_DIR", "uploads"))
 UPLOAD.mkdir(exist_ok=True, parents=True)
 
+def client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+    if forwarded:
+        return forwarded
+    return request.client.host if request.client else "127.0.0.1"
+
+
 ph = PasswordHasher()
 limits = defaultdict(deque)
+limiter = Limiter(key_func=client_ip)
 
 
 def db():

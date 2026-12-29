@@ -18,6 +18,7 @@ def now():
 
 engine = create_engine(
     os.getenv("DATABASE_URL", "sqlite:///./statskill.db"),
+    pool_pre_ping=True,
     **(
         {"connect_args": {"check_same_thread": False}}
         if os.getenv("DATABASE_URL", "sqlite:").startswith("sqlite")

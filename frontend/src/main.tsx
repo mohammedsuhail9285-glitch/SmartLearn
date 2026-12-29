@@ -73,7 +73,7 @@ import {
   ResponsiveContainer,
   Tooltip,
 } from "recharts";
-import { api, download, message } from "./api";
+import { API_BASE, api, download, message } from "./api";
 import type {
   User,
   Twin,
@@ -103,7 +103,8 @@ function App() {
     [menu, setMenu] = useState(false),
     [collapsed, setCollapsed] = useState(false),
     [authMode, setAuthMode] = useState<"signin" | "register" | "recover">("signin"),
-    [showPassword, setShowPassword] = useState(false);
+    [showPassword, setShowPassword] = useState(false),
+    [wakingServer, setWakingServer] = useState(false);
   const health = useData<{ demo: boolean }>("health", "/health");
   const me = useData<User>(
     "me",
@@ -112,26 +113,76 @@ function App() {
   );
   const u = user || me.data;
   const page = location.pathname.slice(1) || "dashboard";
+  const isPublicRoute =
+    page === "sso-callback" ||
+    page === "offline" ||
+    page.startsWith("public/") ||
+    page.startsWith("verify/") ||
+    ["welcome", "about", "features", "how-it-works", "contact", "verify"].includes(page);
+
+  useEffect(() => {
+    if (u || isPublicRoute) return;
+    if (location.pathname !== "/" && location.pathname !== "/login") {
+      sessionStorage.setItem(
+        "post_login_redirect",
+        location.pathname + location.search,
+      );
+      nav("/", { replace: true });
+    }
+  }, [u, isPublicRoute, location.pathname, location.search, nav]);
+
+  useEffect(() => {
+    if (u) {
+      setWakingServer(false);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      if (active) setWakingServer(true);
+    }, 4000);
+    api
+      .get("/health")
+      .catch(() => undefined)
+      .finally(() => {
+        clearTimeout(timer);
+        if (active) setWakingServer(false);
+      });
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [u]);
+
+  function finishLogin(uData: User, access: string, refresh: string) {
+    sessionStorage.setItem("access", access);
+    sessionStorage.setItem("refresh", refresh);
+    setUser(uData);
+    const nextPath = sessionStorage.getItem("post_login_redirect") || "/dashboard";
+    sessionStorage.removeItem("post_login_redirect");
+    nav(nextPath);
+  }
+
   async function act(fn: () => Promise<unknown>) {
     setError("");
     setBusy(true);
+    const slowTimer = setTimeout(() => setWakingServer(true), 4000);
     try {
       await fn();
       await qc.invalidateQueries();
     } catch (e) {
       setError(message(e));
     } finally {
+      clearTimeout(slowTimer);
+      setWakingServer(false);
       setBusy(false);
     }
   }
   async function login(form: HTMLFormElement) {
+    if (busy) return;
     await act(async () => {
       const data = Object.fromEntries(new FormData(form));
       const r = await api.post("/auth/login", data);
-      sessionStorage.setItem("access", r.data.access_token);
-      sessionStorage.setItem("refresh", r.data.refresh_token);
-      setUser(r.data.user);
-      nav("/dashboard");
+      finishLogin(r.data.user, r.data.access_token, r.data.refresh_token);
     });
   }
   if (page === "sso-callback" && CLERK_KEY) {
@@ -144,12 +195,9 @@ function App() {
           />
           <ClerkSessionBridge
             onError={(msg) => setError(msg)}
-            onSignedIn={(uData, access, refresh) => {
-              sessionStorage.setItem("access", access);
-              sessionStorage.setItem("refresh", refresh);
-              setUser(uData);
-              nav("/dashboard");
-            }}
+            onSignedIn={(uData, access, refresh) =>
+              finishLogin(uData, access, refresh)
+            }
           />
           <span className="auth-spinner" style={{ borderColor: "#cbd5e1", borderTopColor: "#4f46e5", margin: "0 auto 12px", display: "block" }} />
           <p style={{ margin: "0 0 12px", fontWeight: 600 }}>Completing Google sign-in…</p>
@@ -345,13 +393,11 @@ function App() {
                 className="auth-fields auth-tab-panel"
                 onSubmit={(e) => {
                   e.preventDefault();
+                  if (busy) return;
                   const body = Object.fromEntries(new FormData(e.currentTarget));
                   act(async () => {
                     const r = await api.post("/auth/register", body);
-                    sessionStorage.setItem("access", r.data.access_token);
-                    sessionStorage.setItem("refresh", r.data.refresh_token);
-                    setUser(r.data.user);
-                    nav("/dashboard");
+                    finishLogin(r.data.user, r.data.access_token, r.data.refresh_token);
                   });
                 }}
               >
@@ -432,12 +478,9 @@ function App() {
               <ClerkGoogleButton
                 busy={busy}
                 onError={(msg) => setError(msg)}
-                onSignedIn={(uData, access, refresh) => {
-                  sessionStorage.setItem("access", access);
-                  sessionStorage.setItem("refresh", refresh);
-                  setUser(uData);
-                  nav("/dashboard");
-                }}
+                onSignedIn={(uData, access, refresh) =>
+                  finishLogin(uData, access, refresh)
+                }
               />
             ) : (
               <button
@@ -455,9 +498,24 @@ function App() {
             )}
             {health.data?.demo && (
               <div className="auth-demo-row">
-                <span>Demo Access:</span>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    act(async () => {
+                      const res = await api.post("/auth/demo", { role: "student" });
+                      finishLogin(
+                        res.data.user,
+                        res.data.access_token,
+                        res.data.refresh_token,
+                      );
+                    })
+                  }
+                >
+                  <Sparkles size={13} /> Try Demo Workspace
+                </button>
                 <div className="auth-demo-btns">
-                  {(["student", "trainer", "admin"] as const).map((r) => (
+                  {(["trainer", "admin"] as const).map((r) => (
                     <button
                       type="button"
                       key={r}
@@ -465,10 +523,11 @@ function App() {
                       onClick={() =>
                         act(async () => {
                           const res = await api.post("/auth/demo", { role: r });
-                          sessionStorage.setItem("access", res.data.access_token);
-                          sessionStorage.setItem("refresh", res.data.refresh_token);
-                          setUser(res.data.user);
-                          nav("/dashboard");
+                          finishLogin(
+                            res.data.user,
+                            res.data.access_token,
+                            res.data.refresh_token,
+                          );
                         })
                       }
                     >
@@ -477,6 +536,11 @@ function App() {
                   ))}
                 </div>
               </div>
+            )}
+            {wakingServer && (
+              <p className="muted" role="status" style={{ fontSize: 11, textAlign: "center", marginTop: 10 }}>
+                Waking up server (~50s on first load)…
+              </p>
             )}
             <div className="auth-security-note">
               <Shield size={14} />
@@ -1394,7 +1458,14 @@ function Workspace({
       </>
     );
   return (
-    <Empty text="This route does not exist. Choose a workspace page from the navigation." />
+    <section className="card">
+      <span className="eyebrow">404</span>
+      <h2>Page not found</h2>
+      <p>This workspace route does not exist.</p>
+      <Link to="/dashboard">
+        Back to Overview <ArrowRight size={15} />
+      </Link>
+    </section>
   );
 }
 
@@ -1409,6 +1480,7 @@ function CareerOutlook({
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [report, setReport] = useState<CareerOutlookResult | null>(null);
+  const [aiStage, setAiStage] = useState("");
   return (
     <>
       <div className="page-heading">
@@ -1446,9 +1518,25 @@ function CareerOutlook({
           const interests = String(values.get("interests") || "").trim();
           if (interests) data.set("interests", interests);
           if (file) data.set("file", file);
+          const stages = [
+            "Parsing resume & profile…",
+            "Mapping skill gaps…",
+            "Building 3-year trajectory…",
+          ];
+          let idx = 0;
+          setAiStage(stages[0]);
+          const stageTimer = setInterval(() => {
+            idx = Math.min(stages.length - 1, idx + 1);
+            setAiStage(stages[idx]);
+          }, 900);
           act(async () => {
-            const response = await api.post("/career-outlook/me", data);
-            setReport(response.data);
+            try {
+              const response = await api.post("/career-outlook/me", data);
+              setReport(response.data);
+            } finally {
+              clearInterval(stageTimer);
+              setAiStage("");
+            }
           });
         }}
       >
@@ -1543,7 +1631,18 @@ function CareerOutlook({
           your account. Your saved profile context and verified assessment
           evidence may be included in the comparison.
         </p>
-        <button type="submit"><Sparkles size={17} /> Predict my future scope</button>
+        <button type="submit" disabled={!!aiStage}>
+          {aiStage ? (
+            <>
+              <span className="auth-spinner" aria-hidden="true" />
+              {aiStage}
+            </>
+          ) : (
+            <>
+              <Sparkles size={17} /> Predict my future scope
+            </>
+          )}
+        </button>
       </form>
       {report && (
         <section className="career-report" aria-live="polite">
@@ -2363,7 +2462,7 @@ function Assistant({ cs, act }: { cs: Course[]; act: Act }) {
             act(async () => {
               const token = sessionStorage.getItem("access");
               const res = await fetch(
-                `/api/v1/courses/${cid}/doubt-assistant/stream`,
+                `${API_BASE}/courses/${cid}/doubt-assistant/stream`,
                 {
                   method: "POST",
                   headers: {
@@ -2968,13 +3067,44 @@ function ClerkGoogleButton({
   );
 }
 
+class ErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="public-page" style={{ margin: "48px auto" }}>
+          <section className="card">
+            <h2>Something went wrong</h2>
+            <p>An unexpected UI error occurred. Reload the page to continue.</p>
+            <button type="button" onClick={() => location.reload()}>
+              Reload app
+            </button>
+          </section>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 const appTree = (
   <React.StrictMode>
-    <QueryClientProvider client={qc}>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
-    </QueryClientProvider>
+    <ErrorBoundary>
+      <QueryClientProvider client={qc}>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </QueryClientProvider>
+    </ErrorBoundary>
   </React.StrictMode>
 );
 

@@ -1,6 +1,6 @@
 import io, json, os, re, zipfile
 from pathlib import Path
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from app.ai_service import (
     cache_get,
@@ -19,6 +19,7 @@ from app.deps import (
     current,
     db,
     get,
+    limiter,
     rows,
     staff,
     uid,
@@ -261,7 +262,8 @@ def download_doc(id: str, u=Depends(current), s=Depends(db)):
 
 
 @router.post("/courses/{id}/doubt-assistant")
-def doubt(id: str, b: Question, u=Depends(current), s=Depends(db)):
+@limiter.limit("30/minute")
+def doubt(request: Request, id: str, b: Question, u=Depends(current), s=Depends(db)):
     course_access(s, id, u)
     terms = set(re.findall(r"\w+", b.question.lower())) - {
         "what", "is", "the", "a", "and", "of", "in", "how", "to",
@@ -306,7 +308,8 @@ def doubt(id: str, b: Question, u=Depends(current), s=Depends(db)):
 
 
 @router.post("/courses/{id}/doubt-assistant/stream")
-def doubt_stream(id: str, b: Question, u=Depends(current), s=Depends(db)):
+@limiter.limit("30/minute")
+def doubt_stream(request: Request, id: str, b: Question, u=Depends(current), s=Depends(db)):
     course_access(s, id, u)
     terms = set(re.findall(r"\w+", b.question.lower())) - {
         "what", "is", "the", "a", "and", "of", "in", "how", "to",
@@ -343,7 +346,8 @@ def doubt_stream(id: str, b: Question, u=Depends(current), s=Depends(db)):
 
 
 @router.post("/documents/{id}/draft-quiz")
-def draft(id: str, u=Depends(current), s=Depends(db)):
+@limiter.limit("20/minute")
+def draft(request: Request, id: str, u=Depends(current), s=Depends(db)):
     staff(u)
     d = get(s, id, "document")
     c = course_access(s, d.data["course_id"], u)
