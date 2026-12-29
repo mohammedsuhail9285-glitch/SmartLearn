@@ -1,11 +1,18 @@
 import axios from "axios";
-export const api = axios.create({ baseURL: "/api/v1" });
+
+const API_ORIGIN = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
+const API_BASE = `${API_ORIGIN}/api/v1`;
+
+export const api = axios.create({ baseURL: API_BASE });
+
 api.interceptors.request.use((c) => {
   const token = sessionStorage.getItem("access");
   if (token) c.headers.Authorization = `Bearer ${token}`;
   return c;
 });
+
 let refreshPromise: Promise<string> | null = null;
+
 api.interceptors.response.use(
   (r) => r,
   async (e) => {
@@ -24,7 +31,7 @@ api.interceptors.response.use(
       try {
         if (!refreshPromise) {
           refreshPromise = axios
-            .post("/api/v1/auth/refresh", {
+            .post(`${API_BASE}/auth/refresh`, {
               refresh_token: refreshToken,
             })
             .then((r) => {
@@ -48,6 +55,7 @@ api.interceptors.response.use(
     return Promise.reject(e);
   },
 );
+
 export async function download(path: string, name: string) {
   const r = await api.get(path, { responseType: "blob" });
   const url = URL.createObjectURL(r.data);
@@ -57,6 +65,7 @@ export async function download(path: string, name: string) {
   a.click();
   URL.revokeObjectURL(url);
 }
+
 export function message(e: unknown) {
   if (axios.isAxiosError(e)) {
     const d = e.response?.data?.detail;
