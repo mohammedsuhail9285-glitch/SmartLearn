@@ -105,6 +105,14 @@ def passport(u=Depends(current), s=Depends(db)):
         "Certificate: " + c.data["title"] + " | " + c.id
         for c in rows(s, "certificate", u.id)
     ]
+    receipts = rows(s, "passport_receipt", u.id)
+    if receipts:
+        latest_hash = receipts[-1].data.get("hash", "")
+        if latest_hash:
+            lines += [
+                f"SHA-256 Attestation: {latest_hash}",
+                f"Verify URL: /verify/{latest_hash}",
+            ]
     for line in lines:
         p.drawString(40, y, line[:110])
         y -= 24

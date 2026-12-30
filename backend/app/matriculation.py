@@ -372,6 +372,16 @@ SYLLABUS_DATA = [
                         "https://www.youtube.com/watch?v=2eL_QFquomI",
                     ),
                     _q(
+                        "s10-q2b",
+                        "Science",
+                        "Electricity",
+                        "State Ohm's law and define one ohm.",
+                        "2 Marks",
+                        "Easy",
+                        "At constant temperature, current I is directly proportional to potential difference V (V = I·R). 1 ohm = 1 V / 1 A.",
+                        "https://www.youtube.com/watch?v=HsLLq6Rm5tU",
+                    ),
+                    _q(
                         "s10-q3",
                         "Science",
                         "Chemical Reactions",
@@ -894,6 +904,20 @@ SYLLABUS_DATA = [
 ]
 
 
+def _norm_search(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", text.replace("’", "'").casefold()).strip()
+
+
+def _matches_query(q_filter: str, q_norm: str, q_words: list[str], q: dict, chapter_title: str) -> bool:
+    haystack_raw = f"{q['question']} {q['answer_hint']} {chapter_title}".casefold()
+    if q_filter in haystack_raw:
+        return True
+    haystack_norm = _norm_search(haystack_raw)
+    if q_norm and q_norm in haystack_norm:
+        return True
+    return bool(q_words) and all(word in haystack_norm for word in q_words)
+
+
 def get_matriculation_syllabus(
     class_level: str = "",
     subject: str = "",
@@ -903,6 +927,8 @@ def get_matriculation_syllabus(
     cls_filter = class_level.strip().casefold()
     subj_filter = subject.strip().casefold()
     q_filter = query.strip().casefold()
+    q_norm = _norm_search(query)
+    q_words = [w for w in q_norm.split() if len(w) >= 2]
 
     classes = sorted(
         {item["class_level"] for item in SYLLABUS_DATA},
@@ -925,9 +951,7 @@ def get_matriculation_syllabus(
                 questions = [
                     q
                     for q in questions
-                    if q_filter in q["question"].casefold()
-                    or q_filter in q["answer_hint"].casefold()
-                    or q_filter in ch["title"].casefold()
+                    if _matches_query(q_filter, q_norm, q_words, q, ch["title"])
                 ]
             if questions or not q_filter:
                 total_questions += len(questions)

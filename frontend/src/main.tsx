@@ -106,12 +106,13 @@ function App() {
     [showPassword, setShowPassword] = useState(false),
     [wakingServer, setWakingServer] = useState(false);
   const health = useData<{ demo: boolean }>("health", "/health");
+  const hasAccess = !!sessionStorage.getItem("access");
   const me = useData<User>(
     "me",
     "/auth/me",
-    !!sessionStorage.getItem("access"),
+    hasAccess,
   );
-  const u = user || me.data;
+  const u = me.data || user;
   const page = location.pathname.slice(1) || "dashboard";
   const isPublicRoute =
     page === "sso-callback" ||
@@ -122,6 +123,7 @@ function App() {
 
   useEffect(() => {
     if (u || isPublicRoute) return;
+    if (hasAccess && !me.isError) return;
     if (location.pathname !== "/" && location.pathname !== "/login") {
       sessionStorage.setItem(
         "post_login_redirect",
@@ -129,7 +131,7 @@ function App() {
       );
       nav("/", { replace: true });
     }
-  }, [u, isPublicRoute, location.pathname, location.search, nav]);
+  }, [u, hasAccess, me.isError, isPublicRoute, location.pathname, location.search, nav]);
 
   useEffect(() => {
     if (u) {
@@ -857,14 +859,14 @@ function Workspace({
     <select
       aria-label="Target role"
       value={u.target || ""}
-      onChange={(e) =>
+      onChange={(e) => {
+        const nextRole = e.target.value;
         act(async () => {
           await api.put("/students/me/target-role", {
-            role_id: e.target.value,
+            role_id: nextRole,
           });
-          location.reload();
-        })
-      }
+        });
+      }}
     >
       <option value="" disabled>
         Select target role
@@ -2096,7 +2098,15 @@ function MatriculationHub() {
         </div>
         <div className="matric-stats-bar">
           <span>
-            Showing <strong>{data?.total_questions ?? 0}</strong> textbook questions
+            {syllabus.isLoading ? (
+              "Loading textbook questions..."
+            ) : syllabus.isError ? (
+              "Unable to load textbook questions"
+            ) : (
+              <>
+                Showing <strong>{data?.total_questions ?? 0}</strong> textbook questions
+              </>
+            )}
           </span>
           <span>
             Marked revised: <strong>{revisedCount}</strong>
@@ -2106,6 +2116,19 @@ function MatriculationHub() {
 
       {syllabus.isLoading ? (
         <Empty text="Loading matriculation syllabus..." />
+      ) : syllabus.isError ? (
+        <section className="card">
+          <p role="alert" className="error">
+            Could not load the matriculation syllabus. Please try again.
+          </p>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => syllabus.refetch()}
+          >
+            Retry
+          </button>
+        </section>
       ) : !data?.units.length ? (
         <Empty text="No matching textbook questions found. Try clearing your filters." />
       ) : (

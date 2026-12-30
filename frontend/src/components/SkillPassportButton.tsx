@@ -157,17 +157,17 @@ export function SkillPassportButton({
 
       {receipt && (
         <div
-          className="passport-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto"
+          className="passport-modal-backdrop fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-slate-900/50 p-4 sm:p-6 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-label="Verified Skill Passport"
         >
-          <div className="passport-modal-shell w-full max-w-3xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="no-print flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-3">
+          <div className="passport-modal-shell my-auto flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="no-print shrink-0 flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-5 py-3">
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-600">
                 Print Preview · Tamper-Evident Receipt
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
                   className="py-1.5 px-3 text-xs"
@@ -186,41 +186,43 @@ export function SkillPassportButton({
               </div>
             </div>
 
-            <div className="skill-passport-sheet p-6 md:p-8 text-slate-900">
-              <header className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4">
-                <div>
+            <div className="skill-passport-sheet overflow-y-auto p-6 md:p-8 text-slate-900">
+              <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 border-b border-slate-200 pb-5">
+                <div className="min-w-0">
                   <p className="m-0 text-[11px] font-bold uppercase tracking-widest text-indigo-600">
                     STATSKILL AI — Verified Skill Passport (SIH26101)
                   </p>
-                  <h2 className="m-0 mt-1 text-xl font-bold text-slate-900">
+                  <h2 className="m-0 mt-1 text-xl font-bold text-slate-900 break-words">
                     {learnerName}
                   </h2>
                   {learnerEmail && (
-                    <p className="m-0 text-xs text-slate-500">{learnerEmail}</p>
+                    <p className="m-0 mt-0.5 text-xs text-slate-500 break-all">
+                      {learnerEmail}
+                    </p>
                   )}
                 </div>
-                <div className="text-right">
-                  <span className="block text-[11px] font-semibold uppercase text-slate-500">
+                <div className="shrink-0 sm:text-right">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                     Target Role Readiness
                   </span>
-                  <strong className="text-2xl font-extrabold text-indigo-700">
+                  <strong className="mt-0.5 block text-2xl font-extrabold leading-tight text-indigo-700">
                     {readiness}%
                   </strong>
-                  <span className="block text-xs text-slate-600">
+                  <span className="mt-0.5 block text-xs text-slate-600">
                     {targetRole || "Target role not selected"}
                   </span>
                 </div>
               </header>
 
-              <div className="mt-5 overflow-x-auto">
-                <table className="w-full border-collapse text-left text-xs">
+              <div className="mt-6 overflow-x-auto sm:overflow-x-visible">
+                <table className="w-full sm:table-fixed border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
-                      <th className="py-2 pr-3">Competency</th>
-                      <th className="py-2 px-3">Score</th>
-                      <th className="py-2 px-3">Target</th>
-                      <th className="py-2 px-3">Gap</th>
-                      <th className="py-2 pl-3">Status</th>
+                      <th className="py-2.5 pr-3 sm:w-[34%]">Competency</th>
+                      <th className="py-2.5 px-2 sm:w-[13%]">Score</th>
+                      <th className="py-2.5 px-2 sm:w-[13%]">Target</th>
+                      <th className="py-2.5 px-2 sm:w-[16%]">Gap</th>
+                      <th className="py-2.5 pl-2 sm:w-[24%]">Status</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -237,17 +239,17 @@ export function SkillPassportButton({
                               : "bg-slate-100 text-slate-700";
                         return (
                           <tr key={c.skill} className="border-b border-slate-100">
-                            <td className="py-2.5 pr-3 font-semibold text-slate-900">
+                            <td className="py-2.5 pr-3 font-semibold text-slate-900 break-words">
                               {c.skill}
                             </td>
-                            <td className="py-2.5 px-3 font-mono">{score}%</td>
-                            <td className="py-2.5 px-3 font-mono">{c.target}%</td>
-                            <td className="py-2.5 px-3 font-mono">
+                            <td className="py-2.5 px-2 font-mono">{score}%</td>
+                            <td className="py-2.5 px-2 font-mono">{c.target}%</td>
+                            <td className="py-2.5 px-2 font-mono">
                               {gap > 0 ? `+${gap} pts` : "0"}
                             </td>
-                            <td className="py-2.5 pl-3">
+                            <td className="py-2.5 pl-2">
                               <span
-                                className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${statusClass}`}
+                                className={`inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${statusClass}`}
                               >
                                 {status}
                               </span>
@@ -267,42 +269,53 @@ export function SkillPassportButton({
               </div>
 
               <footer className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4 text-[11px] text-slate-600">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                  <strong className="text-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+                  <strong className="text-xs text-slate-800">
                     SHA-256 Attestation Receipt
                   </strong>
-                  <div className="flex items-center gap-3">
-                    <span>
-                      Generated: {new Date(receipt.generatedAt).toLocaleString()}
-                    </span>
-                    <button
-                      type="button"
-                      className="secondary no-print print:hidden py-1 px-2 text-[11px]"
-                      onClick={handleCopyCanonical}
-                    >
-                      {copied ? <Check size={12} /> : <Copy size={12} />}
-                      {copied ? "Copied!" : t("passport_copy_json")}
-                    </button>
-                  </div>
-                </div>
-                <p className="m-0 font-mono text-[11px] text-slate-700">
-                  Short digest: {receipt.hash.slice(0, 16)}…{receipt.hash.slice(-12)}
-                </p>
-                <p className="m-0 mt-1 font-mono text-[10px] break-all text-slate-500">
-                  Full SHA-256: {receipt.hash}
-                </p>
-                <p className="m-0 mt-2 flex items-center gap-1.5 text-[11px] text-indigo-700">
-                  <Link2 size={12} />
-                  Public verify link:{" "}
-                  <a
-                    href={`/verify/${receipt.hash}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline font-mono"
+                  <button
+                    type="button"
+                    className="secondary no-print print:hidden py-1 px-2.5 text-[11px]"
+                    onClick={handleCopyCanonical}
                   >
-                    /verify/{receipt.hash.slice(0, 16)}…
-                  </a>
-                </p>
+                    {copied ? <Check size={12} /> : <Copy size={12} />}
+                    {copied ? "Copied!" : t("passport_copy_json")}
+                  </button>
+                </div>
+                <dl className="m-0 mt-3 grid grid-cols-1 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-[120px_1fr] gap-0.5 sm:gap-2">
+                    <dt className="font-semibold text-slate-700">Generated</dt>
+                    <dd className="m-0 text-slate-600">
+                      {new Date(receipt.generatedAt).toLocaleString()}
+                    </dd>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-[120px_1fr] gap-0.5 sm:gap-2">
+                    <dt className="font-semibold text-slate-700">Short digest</dt>
+                    <dd className="m-0 font-mono text-slate-700">
+                      {receipt.hash.slice(0, 16)}…{receipt.hash.slice(-12)}
+                    </dd>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-[120px_1fr] gap-0.5 sm:gap-2">
+                    <dt className="font-semibold text-slate-700">Full SHA-256</dt>
+                    <dd className="m-0 font-mono text-[10px] break-all text-slate-600">
+                      {receipt.hash}
+                    </dd>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-[120px_1fr] gap-0.5 sm:gap-2">
+                    <dt className="font-semibold text-slate-700">Public verify link</dt>
+                    <dd className="m-0 break-all">
+                      <a
+                        href={`/verify/${receipt.hash}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 font-mono text-indigo-700 underline break-all"
+                      >
+                        <Link2 size={12} className="shrink-0" />
+                        /verify/{receipt.hash}
+                      </a>
+                    </dd>
+                  </div>
+                </dl>
               </footer>
 
               <details className="no-print print:hidden mt-4 rounded-xl border border-slate-200 bg-white p-4 text-xs">

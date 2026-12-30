@@ -1290,6 +1290,10 @@ p {
 .logo {
   color: var(--white);
 }
+.public-page .logo,
+.public-top .logo {
+  color: var(--charcoal);
+}
 .logo > span {
   background: var(--green-primary);
   color: var(--white);
@@ -3235,6 +3239,12 @@ fieldset {
     border: 0 !important;
     box-shadow: none !important;
     max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .skill-passport-sheet {
+    overflow: visible !important;
+    max-height: none !important;
   }
 }
 @media (min-width: 901px) {
