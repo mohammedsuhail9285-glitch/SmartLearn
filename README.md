@@ -178,3 +178,18 @@ docker compose exec backend python -m app.create_admin --email administrator@exa
 ```
 
 It prompts for a 14+ character password and refuses to overwrite an existing account. Password recovery deliberately returns 503 in production until an email provider is implemented/configured.
+
+
+
+## Planned Roadmap (v2)
+
+- **Adaptive AI Mock Interview Simulator:** Resume- and Role-Diff-aware 5-question interviews with typed input plus browser voice capture (`SpeechRecognition` where supported), rubric scoring, and pacing/filler-word feedback.
+- **Skill Decay Alerts & Spaced-Repetition Refreshers:** Track `last_verified_at` per skill and surface lightweight refresher quizzes on the Skill Unlock Map when topics haven't been practiced recently.
+- **Trainer Cohort Skill-Gap Heatmap:** Aggregated batch readiness grid (learners × target-role skills) with one-click intervention nudges for weak areas.
+- **GitHub Evidence Cross-Check:** Public GitHub repository scan to separate code-verified skills from self-reported skills on the Skill Passport.
+- **Export Polish:** Downloadable `.ics` weekly study schedule and a copy-friendly LinkedIn credential drawer on `/verify/:hash`.
+
+## Known Constraints & Trade-offs
+
+- **Render free-tier cold start:** Initial API requests after idle periods can take ~50s to wake the server; the login page silently pings `/api/v1/health` on load to warm it up.
+- **Auth:** Uses `Authorization: Bearer` tokens rather than cross-site `SameSite=Lax` cookies because the frontend (`vercel.app`) and backend (`onrender.com`) live on separate domains. Clerk stays on development keys until a custom domain is attached.
