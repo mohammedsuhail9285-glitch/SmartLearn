@@ -148,7 +148,7 @@ export function RoleDiffPanel({
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left text-xs">
+        <table className="w-full min-w-0 border-collapse text-left text-xs" style={{ minWidth: 0 }}>
           <thead>
             <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
               <th className="py-2 pr-3">Competency</th>
